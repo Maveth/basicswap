@@ -124,7 +124,9 @@ def calldcrrpc(
     return callrpc_dcr(base_rpc_port + node_id, auth, method, params)
 
 
-def make_rpc_func(base_rpc_port, auth_template, default_wallet=None):
+def make_rpc_func(
+    base_rpc_port, auth_template, default_wallet=None, mining_timeout=None
+):
 
     def rpc_func(node_id, method, params=None, wallet=None):
         auth = auth_template.format(node_id)
@@ -134,6 +136,7 @@ def make_rpc_func(base_rpc_port, auth_template, default_wallet=None):
             method,
             params,
             wallet if wallet is not None else default_wallet,
+            timeout=mining_timeout if method == "generatetoaddress" else None,
         )
 
     return rpc_func
@@ -142,6 +145,8 @@ def make_rpc_func(base_rpc_port, auth_template, default_wallet=None):
 def updateThread(cls):
     while not cls.delay_event.is_set():
         try:
+            if "bitcoinblake2b" in cls.test_coins_list:
+                cls.callxbtrpc(0, "generatetoaddress", [1, cls.xbt_addr])
             if cls.btc_addr is not None:
                 cls.callbtcrpc(0, "generatetoaddress", [1, cls.btc_addr])
             if cls.ltc_addr is not None:
@@ -306,6 +311,7 @@ def start_processes(self):
             BITCOIN_RPC_PORT_BASE + PORT_OFS,
             "test_btc_{0}:test_btc_pwd_{0}",
             default_wallet="bsx_wallet",
+            mining_timeout=120 if "bitcoinblake2b" in self.test_coins_list else None,
         )
         self.btc_addr = self.callbtcrpc(0, "getnewaddress", ["mining_addr", "bech32"])
         num_blocks: int = 500  # Mine enough to activate segwit
@@ -477,6 +483,16 @@ def start_processes(self):
             self.calldogerpc(
                 0, "generatetoaddress", [num_blocks - have_blocks, self.doge_addr]
             )
+
+    if "bitcoinblake2b" in self.test_coins_list:
+        self.callxbtrpc = make_rpc_func(
+            29332 + PORT_OFS,
+            "test_xbt_{0}:test_xbt_pwd_{0}",
+            default_wallet="bsx_wallet",
+            mining_timeout=120,
+        )
+        self.xbt_addr = self.callxbtrpc(0, "getnewaddress", ["mining_addr", "bech32"])
+        self.callxbtrpc(0, "generatetoaddress", [150, self.xbt_addr])
 
     if "namecoin" in self.test_coins_list:
         self.callnmcrpc = make_rpc_func(

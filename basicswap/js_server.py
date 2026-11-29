@@ -2256,7 +2256,7 @@ def js_electrum_discover(self, url_split, post_string, is_json) -> bytes:
         except ValueError:
             coin_type = getCoinType(coin_str)
 
-    electrum_supported = ["bitcoin", "litecoin"]
+    electrum_supported = ["bitcoin", "litecoin", "bitcoinblake2b"]
     coin_name = chainparams.get(coin_type, {}).get("name", "").lower()
     if coin_name not in electrum_supported:
         return bytes(
@@ -2290,8 +2290,16 @@ def js_electrum_discover(self, url_split, post_string, is_json) -> bytes:
         try:
             from .interface.electrumx import ElectrumServer
 
+            client_settings = {}
+            server_network = coin_name
+            if coin_type == Coins.XBT:
+                client_settings = swap_client.coin_clients[coin_type]
+                if swap_client.chain != "mainnet":
+                    server_network = f"{coin_name}-{swap_client.chain}"
             temp_server = ElectrumServer(
-                coin_name,
+                server_network,
+                clearnet_servers=client_settings.get("electrum_clearnet_servers"),
+                onion_servers=client_settings.get("electrum_onion_servers"),
                 log=swap_client.log,
                 cert_pins=swap_client.getElectrumCertPins(),
             )

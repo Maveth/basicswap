@@ -15,6 +15,7 @@ from .util import ensure
 
 rate_sources_ordered = (
     "coingecko.com",
+    "nonkyc.io",
     "kraken.com",
     "kucoin.com",
     "mexc.com",
@@ -25,6 +26,7 @@ rate_sources_ordered = (
 
 rate_source_names = {
     "coingecko.com": "CoinGecko",
+    "nonkyc.io": "NonKYC",
     "kraken.com": "Kraken",
     "kucoin.com": "KuCoin",
     "mexc.com": "MEXC",
@@ -95,6 +97,43 @@ def fetchCoinGeckoRates(
         )
     if stale:
         swap_client.log.debug(f"Ignoring stale coingecko.com rates: {stale}")
+    return rates
+
+
+def fetchNonKYCRates(
+    swap_client, coins_list, currency_to, oldest_valid_update: int
+) -> dict:
+    ensure(currency_to == Fiat.USD, "NonKYC rates are USD only")
+    rates = {}
+    for coin_id in coins_list:
+        market = getExchangeName(coin_id, "nonkyc.io")
+        if not market:
+            continue
+        url = f"https://api.nonkyc.io/api/v2/market/getbysymbol/{market}"
+        quote = json.loads(swap_client.readURL(url, timeout=5))
+        if (
+            quote.get("symbol") != market.replace("_", "/")
+            or quote.get("isActive") is not True
+            or quote.get("isPaused") is not False
+        ):
+            continue
+        trade_ms = _finite(quote.get("lastTradeAt"))
+        if trade_ms is None or not (
+            oldest_valid_update
+            <= trade_ms / 1000
+            <= dt.datetime.now(dt.UTC).timestamp() + 60
+        ):
+            continue
+        price = _finite(quote.get("lastPrice"))
+        quote_usd = _finite(quote.get("secondaryUsdValue"))
+        if price is None or price <= 0 or quote_usd is None or quote_usd <= 0:
+            continue
+        volume = _finite(quote.get("volumeSecondary"))
+        rates[coin_id] = (
+            price * quote_usd,
+            volume * quote_usd if volume is not None and volume >= 0 else None,
+            _finite(quote.get("changePercent")),
+        )
     return rates
 
 
@@ -278,6 +317,7 @@ def fetchNeroswapRates(
 
 oracle_fetchers = {
     "coingecko.com": fetchCoinGeckoRates,
+    "nonkyc.io": fetchNonKYCRates,
     "kraken.com": fetchKrakenRates,
     "kucoin.com": fetchKuCoinRates,
     "mexc.com": fetchMexcRates,

@@ -163,6 +163,8 @@ class Test(TestFunctions):
                 logger.warning(f"setupNodes {ex}")
 
             extra_args = []
+            if i == 1 and (server := os.getenv("TEST_XBT_ELECTRUM_SERVER")):
+                extra_args = ["--xbt-mode=electrum", f"--xbt-electrum-server={server}"]
             wallets_password: str = os.getenv("TEST_WALLET_ENCRYPTION_PWD", None)
             if wallets_password is not None:
                 assert isinstance(wallets_password, str)
@@ -215,7 +217,12 @@ class Test(TestFunctions):
             self.port_node_0,
             True,
         )
-        self.do_test_03_follower_recover_a_lock_tx(self.test_coin_a, self.test_coin_b)
+        # Allow the three-confirmation XBT lock and the Monero wallet refresh
+        # to complete before the accelerated regtest chain reaches refund height.
+        pair = (self.test_coin_a, self.test_coin_b)
+        self.do_test_03_follower_recover_a_lock_tx(
+            *pair, lock_value=30 if Coins.XBT in pair and Coins.XMR in pair else 12
+        )
 
     def test_04_follower_recover_b_lock_tx(self):
         prepare_balance(
@@ -226,7 +233,12 @@ class Test(TestFunctions):
             self.port_node_0,
             True,
         )
-        self.do_test_04_follower_recover_b_lock_tx(self.test_coin_a, self.test_coin_b)
+        # Allow the three-confirmation XBT lock and the Monero wallet refresh
+        # to complete before the accelerated regtest chain reaches refund height.
+        pair = (self.test_coin_a, self.test_coin_b)
+        self.do_test_04_follower_recover_b_lock_tx(
+            *pair, lock_value=75 if Coins.XBT in pair and Coins.XMR in pair else 16
+        )
 
     def test_set_destination(self):
         prepare_balance(
@@ -358,6 +370,12 @@ class Test(TestFunctions):
         }
         # TODO: Check locked utxos
         subfee_bid_data = read_json_api(port_node_to, "getsubfeebidtx", data)
+        if coin_to == Coins.XMR:
+            # Monero selects its own inputs for the scriptless lock.
+            self.assertIn(
+                "Bid input preselection is unavailable", subfee_bid_data["error"]
+            )
+            return
 
         data = {
             "offer_id": offer_id,

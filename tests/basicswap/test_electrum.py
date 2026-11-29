@@ -307,9 +307,9 @@ def get_locked_utxos(node_id: int) -> dict:
 class TestFunctions(BaseTestWithPrepare):
     __test__ = False
 
-    port_node_0 = 12701
-    port_node_1 = 12702
-    port_node_2 = 12703
+    port_node_0 = 12700 + PORT_OFS
+    port_node_1 = 12701 + PORT_OFS
+    port_node_2 = 12702 + PORT_OFS
 
     def do_test_01_full_swap(
         self,
@@ -662,7 +662,7 @@ class TestFunctions(BaseTestWithPrepare):
             BidStates.XMR_SWAP_FAILED_REFUNDED,
             port_follower,
             BidStates.XMR_SWAP_FAILED_REFUNDED,
-            240,
+            max(240, 8 * lock_value),
         )
         rv = post_json_api(
             port_leader,

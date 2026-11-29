@@ -49,6 +49,7 @@ from basicswap.interface.prepare_util import (
     exitWithError,
     PrepareContext,
 )
+from basicswap.interface.xbt.core import prepare_module as xbt_prepare
 from basicswap.interface.btc.core import prepare_module as btc_prepare
 from basicswap.interface.ltc.core import prepare_module as ltc_prepare
 from basicswap.interface.part.core import (
@@ -77,6 +78,7 @@ from basicswap.network.simplex.prepare import prepare_module as simplex_prepare
 coin_prepare_modules = {
     "particl": part_prepare,
     "bitcoin": btc_prepare,
+    "bitcoinblake2b": xbt_prepare,
     "litecoin": ltc_prepare,
     "bitcoincash": bch_prepare,
     "dash": dash_prepare,
@@ -94,6 +96,11 @@ known_coins = {
         part_prepare.version,
         part_prepare.version_tag,
         part_prepare.signers.keys(),
+    ),
+    "bitcoinblake2b": (
+        xbt_prepare.version,
+        xbt_prepare.version_tag,
+        xbt_prepare.signers.keys(),
     ),
     "bitcoin": (
         btc_prepare.version,
@@ -304,7 +311,7 @@ def getWalletName(coin_params: str, default_name: str, prefix_override=None) -> 
 
 def getDescriptorWalletOption(coin_params):
     ticker: str = coin_params["ticker"]
-    default_option: bool = True if ticker in ("BTC", "NMC") else False
+    default_option: bool = True if ticker in ("BTC", "NMC", "XBT") else False
     return toBool(os.getenv(ticker + "_USE_DESCRIPTORS", default_option))
 
 
@@ -496,6 +503,11 @@ def prepareCore(coin, settings, extra_opts={}):
     prepare_module = coin_prepare_modules.get(coin)
     if prepare_module is None:
         raise ValueError("Unknown coin")
+    if (
+        coin == "bitcoinblake2b"
+        and settings["chainclients"][coin].get("connection_type") == "electrum"
+    ):
+        return
     bin_dir = os.path.expanduser(settings["chainclients"][coin]["bindir"])
     prepareRelease(prepare_module, bin_dir, extra_opts)
 
@@ -715,6 +727,8 @@ def modify_tor_config(
         default_onionport = 0
         if coin == "bitcoin":
             default_onionport = btc_prepare.onion_port
+        elif coin == "bitcoinblake2b":
+            default_onionport = xbt_prepare.onion_port
         if coin == "bitcoincash":
             default_onionport = bch_prepare.onion_port
         elif coin == "particl":
@@ -870,6 +884,8 @@ def printHelp():
         "--light                  Use light wallet mode (Electrum) for all supported coins."
     )
     print("--btc-mode=MODE          Set BTC connection mode: rpc, electrum, or remote.")
+    print("--xbt-mode=MODE          Set XBT connection mode: rpc or electrum.")
+    print("--xbt-electrum-server=   Custom XBT Electrum server (host:port:ssl).")
     print("--ltc-mode=MODE          Set LTC connection mode: rpc, electrum, or remote.")
     print("--btc-electrum-server=   Custom Electrum server for BTC (host:port:ssl).")
     print("--ltc-electrum-server=   Custom Electrum server for LTC (host:port:ssl).")
@@ -1563,7 +1579,7 @@ def main():
             coin_modes[coin_prefix] = mode_value
             continue
         if name.endswith("-electrum-server") and len(s) == 2:
-            coin_prefix = name[:-16]
+            coin_prefix = name.removesuffix("-electrum-server")
             server_str = s[1].strip()
             parts = server_str.split(":")
             if len(parts) >= 2:
@@ -1724,6 +1740,7 @@ def main():
     chainclients = {
         "particl": part_prepare.getConfigSegment(prepare_ctx),
         "bitcoin": btc_prepare.getConfigSegment(prepare_ctx),
+        "bitcoinblake2b": xbt_prepare.getConfigSegment(prepare_ctx),
         "litecoin": ltc_prepare.getConfigSegment(prepare_ctx),
         "decred": dcr_prepare.getConfigSegment(prepare_ctx),
         "namecoin": nmc_prepare.getConfigSegment(prepare_ctx),
@@ -1739,6 +1756,7 @@ def main():
     electrum_supported_coins = {
         "bitcoin": "btc",
         "litecoin": "ltc",
+        "bitcoinblake2b": "xbt",
     }
 
     for coin_name, coin_prefix in electrum_supported_coins.items():
@@ -1787,7 +1805,7 @@ def main():
 
         ticker: str = coin_params["ticker"]
         if getDescriptorWalletOption(coin_params):
-            if coin_id not in (Coins.BTC, Coins.NMC):
+            if coin_id not in (Coins.BTC, Coins.NMC, Coins.XBT):
                 raise ValueError(f"Descriptor wallet unavailable for {coin_name}")
 
             coin_settings["use_descriptors"] = True

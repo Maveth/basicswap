@@ -680,6 +680,7 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
         self.balance_only_coins = (Coins.LTC_MWEB,)
         self.scriptless_coins = scriptless_coins
         self.adaptor_swap_only_coins = self.scriptless_coins + (
+            Coins.XBT,
             Coins.PART_BLIND,
             Coins.BCH,
         )
@@ -1002,6 +1003,17 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
             "chain_median_time": None,
         }
 
+        if (
+            coin in (Coins.BTC, Coins.XBT)
+            and "max_b_lock_claim_fee_sats" in chain_client_settings
+        ):
+            cap = chain_client_settings["max_b_lock_claim_fee_sats"]
+            ensure(
+                type(cap) is int and cap >= 0,
+                "max_b_lock_claim_fee_sats must be a nonnegative integer",
+            )
+            self.coin_clients[coin]["max_b_lock_claim_fee_sats"] = cap
+
         # Passthrough settings
         for setting_name in (
             "altruistic",
@@ -1296,6 +1308,16 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                 self._initElectrumBackend(coin, interface)
 
             return interface
+        elif coin == Coins.XBT:
+            from .interface.xbt.xbt import XBTInterface
+
+            interface = XBTInterface(self.coin_clients[coin], self.chain, self)
+            if self.coin_clients[coin].get("connection_type") == "electrum":
+                ensure(
+                    self._initElectrumBackend(coin, interface),
+                    "XBT Electrum setup failed",
+                )
+            return interface
         elif coin == Coins.BCH:
             from .interface.bch.bch import BCHInterface
 
@@ -1376,6 +1398,7 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
             ):
                 pidfilename += "d"
 
+            pidfilename = chainparams[coin].get("pid_basename", pidfilename)
             pidfilepath = os.path.join(
                 self.getChainDatadirPath(coin), pidfilename + ".pid"
             )
@@ -2886,11 +2909,7 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                     COutPoint,
                 )
                 from basicswap.util.crypto import hash160
-                from basicswap.contrib.test_framework.script import (
-                    CScript,
-                    SIGHASH_ALL,
-                    SegwitV0SignatureHash,
-                )
+                from basicswap.contrib.test_framework.script import CScript
 
                 self.log.info(
                     f"[Sweep {coin_name}] Fetching UTXOs from electrum server..."
@@ -2967,12 +2986,11 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                         [OP_DUP, OP_HASH160, pubkey_hash, OP_EQUALVERIFY, OP_CHECKSIG]
                     )
 
-                    sighash = SegwitV0SignatureHash(
-                        script_code, tx, i, SIGHASH_ALL, u["value"]
+                    ci = self.ci(coin_type)
+                    sighash = ci.walletSignatureHash(tx, i, script_code, utxos)
+                    signature_der = privkey.sign(sighash, hasher=None) + bytes(
+                        [ci.swap_sighash_type]
                     )
-
-                    signature = privkey.sign(sighash, hasher=None)
-                    signature_der = signature + bytes([SIGHASH_ALL])
 
                     witness = CTxInWitness()
                     witness.scriptWitness = CScriptWitness()
@@ -3161,7 +3179,11 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                 return {"error": f"Failed to create transaction: {e}"}
 
             try:
-                signed = ci.rpc_wallet("signrawtransactionwithwallet", [raw_tx])
+                params = [raw_tx]
+                if coin_type == Coins.XBT:
+                    ci.checkSwapChain()
+                    params.extend([[], "ALL|UNIFIED"])
+                signed = ci.rpc_wallet("signrawtransactionwithwallet", params)
                 if not signed.get("complete"):
                     return {"error": "Failed to sign transaction"}
                 txid = ci.rpc_wallet("sendrawtransaction", [signed["hex"]])
@@ -3429,7 +3451,7 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
             legacy_root_hash = ci.getSeedHash(root_key, 20)
             self.setStringKV(key_str, legacy_root_hash.hex(), cursor)
 
-        if coin_type in (Coins.LTC, Coins.BTC):
+        if coin_type in (Coins.LTC, Coins.BTC, Coins.XBT):
             from basicswap.contrib.test_framework.script import hash160
             from basicswap.util.extkey import ExtKeyPair
 
@@ -3437,7 +3459,11 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
             ek.set_seed(root_key)
             electrum_seed_id = hash160(ek.encode_p()).hex()
 
-            rpc_seed_id = ci.getAddressHashFromKey(root_key)[::-1].hex()
+            rpc_seed_id = (
+                ci.getRPCSeedHash(root_key).hex()
+                if coin_type == Coins.XBT
+                else ci.getAddressHashFromKey(root_key)[::-1].hex()
+            )
 
             if seed_id.hex() == electrum_seed_id:
                 alt_seed_id = rpc_seed_id
@@ -5108,13 +5134,23 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
             )
         )
 
-    def getReceiveAddressFromPool(self, coin_type, bid_id: bytes, tx_type, cursor=None):
+    def getReceiveAddressFromPool(
+        self, coin_type, bid_id: bytes, tx_type, cursor=None, *, reuse_assigned=False
+    ):
         self.log.debug(
             f"Get address from pool bid_id {self.log.id(bid_id)}, type {tx_type}, coin {coin_type}"
         )
         try:
             use_cursor = self.openDB(cursor)
 
+            if reuse_assigned:
+                assigned = self.queryOne(
+                    PooledAddress,
+                    use_cursor,
+                    {"coin_type": int(coin_type), "bid_id": bid_id, "tx_type": tx_type},
+                )
+                if assigned:
+                    return assigned.addr
             record = self.queryOne(
                 PooledAddress,
                 use_cursor,
@@ -5363,7 +5399,7 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
         if ci.checkExpectedSeed(expect_seedid):
             ci.setWalletSeedWarning(False)
             return True
-        if c in (Coins.DCR, Coins.LTC, Coins.BTC):
+        if c in (Coins.DCR, Coins.LTC, Coins.BTC, Coins.XBT):
             alt_seedid = self.getStringKV(
                 "main_wallet_seedid_alt_" + ci.coin_name().lower()
             )
@@ -5372,7 +5408,7 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                 return True
 
             _, is_locked = self.getLockedState()
-            if not is_locked and c in (Coins.LTC, Coins.BTC):
+            if not is_locked and c in (Coins.LTC, Coins.BTC, Coins.XBT):
                 try:
                     from basicswap.contrib.test_framework.script import hash160
                     from basicswap.util.extkey import ExtKeyPair
@@ -5382,7 +5418,11 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                     ek = ExtKeyPair()
                     ek.set_seed(root_key)
                     electrum_seedid = hash160(ek.encode_p()).hex()
-                    rpc_seedid = ci.getAddressHashFromKey(root_key)[::-1].hex()
+                    rpc_seedid = (
+                        ci.getRPCSeedHash(root_key).hex()
+                        if c == Coins.XBT
+                        else ci.getAddressHashFromKey(root_key)[::-1].hex()
+                    )
 
                     self.log.debug(
                         f"checkWalletSeed {ci.coin_name()}: computed electrum={electrum_seedid[:16]}..., rpc={rpc_seedid[:16]}..."
@@ -5868,7 +5908,9 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
             Coins.PART_ANON,
             Coins.PART_BLIND,
         ):
-            raise ValueError("TODO")
+            raise ValueError(
+                f"Bid input preselection is unavailable for {ci_to.ticker()}"
+            )
 
         feerate: int = xmr_offer.b_fee_rate
         if reverse_bid:
@@ -14592,8 +14634,12 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
         return depth is not None and depth >= ci_to.blocks_confirmed
 
     def sendBLockSpendTx(
-        self, ci_to, bid, tx_type, cursor, *args, **kwargs
+        self, ci_to, bid, tx_type, cursor, *args, coin_a=None, **kwargs
     ) -> tuple[bytes, bool]:
+        if {coin_a, ci_to.coin_type()} == {Coins.XBT, Coins.BTC}:
+            from .interface.xbt.claim import send_claim
+
+            return send_claim(self, ci_to, bid, tx_type, cursor, *args, **kwargs)
         if ci_to.coin_type() not in self.xmr_based_coins:
             return ci_to.spendBLockTx(*args, **kwargs), True
         spend_tx = bid.txns.get(tx_type)
@@ -14730,7 +14776,11 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                 address_to = self.getCachedStealthAddressForCoin(coin_to, cursor)
             else:
                 address_to = self.getReceiveAddressFromPool(
-                    coin_to, bid_id, TxTypes.XMR_SWAP_B_LOCK_SPEND, cursor
+                    coin_to,
+                    bid_id,
+                    TxTypes.XMR_SWAP_B_LOCK_SPEND,
+                    cursor,
+                    reuse_assigned={coin_from, coin_to} == {Coins.XBT, Coins.BTC},
                 )
 
             lock_tx_vout = bid.getLockTXBVout()
@@ -14746,6 +14796,7 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                 bid.amount_to,
                 b_fee_rate,
                 bid.chain_b_height_start,
+                coin_a=coin_from,
                 lock_tx_vout=lock_tx_vout,
             )
             if published:
@@ -14870,7 +14921,11 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                 address_to = self.getCachedStealthAddressForCoin(coin_to, cursor)
             else:
                 address_to = self.getReceiveAddressFromPool(
-                    coin_to, bid_id, TxTypes.XMR_SWAP_B_LOCK_REFUND, cursor
+                    coin_to,
+                    bid_id,
+                    TxTypes.XMR_SWAP_B_LOCK_REFUND,
+                    cursor,
+                    reuse_assigned={coin_from, coin_to} == {Coins.XBT, Coins.BTC},
                 )
 
             lock_tx_vout = bid.getLockTXBVout()
@@ -14886,6 +14941,7 @@ class BasicSwap(BaseApp, BSXNetwork, UIApp):
                 bid.amount_to,
                 b_fee_rate,
                 bid.chain_b_height_start,
+                coin_a=coin_from,
                 lock_tx_vout=lock_tx_vout,
                 spend_actual_balance=(
                     True if bid.debug_ind == DebugTypes.B_LOCK_TX_MISSED_SEND else False

@@ -523,8 +523,11 @@ class CoinPrepareModule(ReleasePrepareModule):
             exitWithError(f"{core_conf_path} exists")
         with open(core_conf_path, "w") as fp:
             if chain != "mainnet":
-                fp.write(chain + "=1\n")
-                if chain == "testnet":
+                if chain == "testnet" and core_settings.get("testnet4"):
+                    fp.write("testnet4=1\n[testnet4]\n")
+                else:
+                    fp.write(chain + "=1\n")
+                if chain == "testnet" and not core_settings.get("testnet4"):
                     fp.write("[test]\n\n")
                 elif chain == "regtest":
                     fp.write("[regtest]\n\n")

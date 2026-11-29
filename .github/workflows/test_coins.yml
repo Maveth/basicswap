@@ -72,6 +72,9 @@ jobs:
             dash) add_entry test_dash dash;;
             firo) add_entry test_firo firo;;
             bch) add_entry test_bch bitcoincash;;
+            xbt)
+              add_entry test_xbt_btc bitcoinblake2b bitcoinblake2b bitcoin
+              add_entry test_xbt_xmr bitcoinblake2b bitcoinblake2b monero;;
             doge) add_entry test_doge dogecoin;;
             *)
               echo "Unknown coin: $1" >&2
@@ -98,7 +101,7 @@ jobs:
             exit 1
           fi
           if [ "$TEST_COINS" = "all" ]; then
-            TEST_COINS="part,ltc,dcr,nmc,wow,pivx,dash,firo,bch,doge"
+            TEST_COINS="part,ltc,dcr,nmc,wow,pivx,dash,firo,bch,doge,xbt"
           fi
           IFS=','
           for c in $TEST_COINS; do

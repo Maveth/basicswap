@@ -306,6 +306,7 @@ def page_settings(self, url_split, post_string):
 
             electrum_supported_coins = (
                 "bitcoin",
+                "bitcoinblake2b",
                 "litecoin",
             )
             for name, c in swap_client.settings["chainclients"].items():
@@ -471,6 +472,7 @@ def page_settings(self, url_split, post_string):
     chains_formatted = []
     electrum_supported_coins = (
         "bitcoin",
+        "bitcoinblake2b",
         "litecoin",
     )
 
