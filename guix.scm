@@ -29,7 +29,7 @@
 (define libsecp256k1-basicswap
   (package
     (name "libsecp256k1-basicswap")
-    (version "basicswap_v0.3")
+    (version "basicswap_v0.5")
     (source (origin
       (method git-fetch)
       (uri (git-reference
@@ -37,7 +37,7 @@
         (commit version)))
       (sha256
        (base32
-        "1hi6cb2i1pnqlizrwd51i5v19y3dxq9a0zgm74vk622cagb0pnyk"))
+        "11cz0q13c5b0ia1l4yjc5lhhi76lcwzbba92mlq6ckch18r19wa6"))
       (file-name (git-file-name name version))))
     (build-system gnu-build-system)
     (arguments
@@ -69,7 +69,7 @@
 (define python-coincurve-basicswap
   (package
     (name "python-coincurve-basicswap")
-    (version "basicswap_v0.4")
+    (version "basicswap_v0.6")
     (source
      (origin
        (method git-fetch)
@@ -80,7 +80,7 @@
        (file-name
         (git-file-name name version))
        (sha256
-        (base32 "0l2zpr5hdr7w5paxqn4vvn543rjc1sy01d1jdjnz6cr5ly5wvbq2"))))
+        (base32 "0y1di1k44s1k3ga6lps2jrvffcvh406i2p0l3i0zxcnm2dkdg819"))))
     (build-system pyproject-build-system)
     (arguments
      `(#:phases
@@ -111,15 +111,15 @@
 (define-public basicswap
 (package
   (name "basicswap")
-  (version "0.19.4")
+  (version "0.19.5")
   (source (origin
     (method git-fetch)
     (uri (git-reference
       (url "https://github.com/basicswap/basicswap")
-      (commit "70f42edfc51a555627f9f1bd687d1e0a56996a58")))
+      (commit "0ad9dd994a915b7b421f6c5236206a19c578f02d")))
     (sha256
       (base32
-        "149wkmkjn0r4nnm3m1rqr3cbypj6fxs1xg6642md7rzim0kc9k21"))
+        "1b439zr6v0ybg98c1jp60x7vahss12fg5lcnyv52yvxcfc8gqvqq"))
     (file-name (git-file-name name version))))
   (build-system pyproject-build-system)
 
