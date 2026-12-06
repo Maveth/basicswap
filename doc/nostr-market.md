@@ -4,6 +4,8 @@ BasicSwap can publish completed mainnet maker fills for XBT/BTC and XBT/USDC on 
 
 The first active Nostr transport publishes using its configured signing key and relays. Keep that identity stable. The publisher scans the previous seven days of completed bids, catching up after a restart. Only fills against this node's own offers qualify. Self-bids, failed and refunded swaps, and the current incomplete hour are excluded. An hour without executions generates no event. Missing data can also mean the publisher or relay was offline.
 
+For website deployments, follow the [site integration guide](nostr-market-site-guide.md).
+
 ## Consuming reports
 
 Connect to a maker's configured relays using a standard Nostr client. Replace PUBKEY with the maker's 64-character lowercase hex Nostr public key. Send this subscription to each relay:
@@ -26,4 +28,4 @@ Deduplicate by (kind, author, d) across relays and restarts. For equal creation 
 
 In each desired Nostr network entry, set `market_authors` to a list of trusted maker public keys, up to 16. Restart after editing settings. Include your own public key to display your own reports. Reading requires no publication. The seven-day subscription backfills retained events when the client reconnects.
 
-The XBT chart converts BTC or USDC to USD with historical CoinGecko observations at or before the hourly close, at most 24 hours old. It uses the same freshness limit for the XBT.live reference. Hours without both references are skipped. The chart pools eligible reported amounts, caps their average price to within 10% of XBT.live and blends it at up to 20% weight, scaling from zero to full weight at 1 XBT of hourly volume. These are provisional display parameters for review. Hover over an orange point for the uncapped swap average and reported XBT volume. All other observations show the reference alone. This calculation is confined to the historical chart. AMM pricing and swap execution continue to use their configured sources.
+The XBT chart converts BTC or USDC to USD with historical CoinGecko observations at or before the hourly close, at most 24 hours old. For each completed UTC hour with eligible swaps, the chart uses the NonKYC XBT/USDT hourly close and XBT base volume. This is the market used for the XBT.live headline. USDT is treated as a dollar proxy, consistent with the reference. The exchange input is a closing price, while the BasicSwap input is the execution VWAP. Each price receives its venue's share of combined XBT volume for that hour. With 2 XBT swapped at $120 and 8 XBT traded on NonKYC with a $100 close, the chart displays $104. A reported zero NonKYC volume gives swaps full weight. Missing candles leave the XBT.live reference alone. Other XBT.live observations remain visible as received. The reference is never counted as a third venue. Hover over an orange point to see the swap average, both volumes and the swap weight. These prices are used only for chart display.

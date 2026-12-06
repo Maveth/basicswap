@@ -109,7 +109,7 @@ const api = {
                 if (Array.isArray(historicalData[coin]) && historicalData[coin].length >= 2) {
                     results[coin] = historicalData[coin];
 
-                    const cacheKey = `historical_${coin}_${resolution}`;
+                    const cacheKey = coin === 'XBT' ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
                     CacheManager.set(cacheKey, historicalData[coin], 'historical');
                 }
             });
@@ -119,7 +119,7 @@ const api = {
             console.error('Error fetching historical data:', error);
 
             for (const coin of coinSymbols) {
-                const cacheKey = `historical_${coin}_${resolution}`;
+                const cacheKey = coin === 'XBT' ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
                 const cachedData = CacheManager.get(cacheKey);
                 if (cachedData) {
                     results[coin] = cachedData.value;
@@ -583,7 +583,9 @@ destroyChart: function() {
             displayColors: false,
             callbacks: {
               afterLabel: item => item.raw?.volume
-                ? [`Swap average: $${item.raw.swapPrice.toFixed(2)}`, `Reported volume: ${item.raw.volume} XBT`] : '',
+                ? [`Swap average: $${item.raw.swapPrice.toFixed(2)}`, `BasicSwap: ${item.raw.volume} XBT`,
+                   `NonKYC: ${item.raw.venueVolume} XBT`,
+                   `Swap weight: ${(100 * item.raw.volume / (item.raw.volume + item.raw.venueVolume)).toFixed(2)}%`] : '',
               title: (tooltipItems) => {
                 const date = new Date(tooltipItems[0].parsed.x);
                 if (window.config.currentResolution === 'day') {
@@ -646,8 +648,8 @@ destroyChart: function() {
       let rawDataPoints = [];
 
       if (Array.isArray(data)) {
-        rawDataPoints = data.map(([timestamp, price, swapPrice, volume]) => ({
-          swapPrice, volume,
+        rawDataPoints = data.map(([timestamp, price, swapPrice, volume, venueVolume]) => ({
+          swapPrice, volume, venueVolume,
           time: new Date(timestamp).getTime(),
           close: price
         }));
@@ -676,7 +678,7 @@ destroyChart: function() {
         const days = chartConfig.resolutions[window.config.currentResolution].days;
         const points = rawDataPoints.filter(p => p.time >= now - days * 86400000 &&
           p.time <= now && Number.isFinite(p.close) && p.close > 0);
-        return points.length < 2 ? [] : points.map(p => ({ x: p.time, y: p.close, swapPrice: p.swapPrice, volume: p.volume }));
+        return points.length < 2 ? [] : points.map(p => ({ x: p.time, y: p.close, swapPrice: p.swapPrice, volume: p.volume, venueVolume: p.venueVolume }));
       }
 
       let preparedData = [];
@@ -787,7 +789,7 @@ destroyChart: function() {
         chartModule.showChartLoader();
       }
       chartModule.loadStartTime = Date.now();
-      const cacheKey = `chartData_${coinSymbol}_${selectedRange}`;
+      const cacheKey = coinSymbol === 'XBT' ? `chartData_XBT_volume_v2_${selectedRange}` : `chartData_${coinSymbol}_${selectedRange}`;
       const cachedData = !forceRefresh ? CacheManager.get(cacheKey) : null;
       let data;
       if (cachedData && Object.keys(cachedData.value).length > 0) {

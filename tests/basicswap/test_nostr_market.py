@@ -40,10 +40,19 @@ class TestMarketReports(unittest.TestCase):
             chain="mainnet",
             active_networks=[net, net],
             lookupHistoricalData=lambda coins, days: fx,
+            xbt_price_history=SimpleNamespace(nonkyc_hours=lambda: venue),
         )
+        venue = {stamp: (100, 8)}
         points, count = market.chart_history(swap, 1, ref)
         self.assertEqual(count, 1)
-        self.assertEqual(points[1], [stamp, 102, 120, 2])
+        self.assertEqual(points[1], [stamp, 104, 120, 2, 8])
+        venue[stamp] = (100, 2)
+        self.assertEqual(market.chart_history(swap, 1, ref)[0][1][1], 110)
+        venue[stamp] = (100, 0)
+        self.assertEqual(market.chart_history(swap, 1, ref)[0][1][1], 120)
+        venue.clear()
+        self.assertEqual(market.chart_history(swap, 1, ref), (ref, 0))
+        venue[stamp] = (100, 8)
         fx[Coins.BTC] = [[stamp + 1, 60000]]
         fx[Coins.ARC] = []
         self.assertEqual(market.chart_history(swap, 1, ref), (ref, 0))
@@ -90,6 +99,16 @@ class TestMarketReports(unittest.TestCase):
             (100, 5, 1),
         )
         self.assertIsNone(reader.queue_get())
+
+    def test_candle_units_and_closed_hours(self):
+        from basicswap.util.xbt_history import closed_nonkyc_hours
+        start = HOUR * 1000
+        bar = {"time": start, "close": 140, "volume": 25.75}
+        bars = [bar, dict(bar, time=start+3600000), dict(bar, time=start-1),
+                dict(bar, time=start-3600000, volume=None),
+                dict(bar, time=start-7200000, volume=-1)]
+        self.assertEqual(closed_nonkyc_hours({"bars":bars}, NOW),
+                         {start+3600000:(140,25.75)})
 
     def test_maker_amounts_and_exclusions(self):
         db = sqlite3.connect(":memory:")

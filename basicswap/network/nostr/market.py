@@ -149,7 +149,7 @@ def publish_reports(swap, now):
 
 
 def chart_history(swap, days, reference):
-    """Insert a bounded, chart-only composite at the close of each reported hour."""
+    """Insert a volume-weighted, chart-only composite at the close of each reported hour."""
     if not reference or swap.chain != "mainnet":
         return reference, 0
     now = int(time.time())
@@ -185,16 +185,16 @@ def chart_history(swap, days, reference):
             hourly[stamp][1] += amount * conversion
     combined = dict(reference)
     details = {}
+    venue_hours = swap.xbt_price_history.nonkyc_hours() if hourly else {}
     for stamp, (units, usd_units) in hourly.items():
-        ref = prior(reference, stamp, 86400000)
-        if ref is None:
+        if stamp not in venue_hours:
             continue
+        venue_price, venue_volume = venue_hours[stamp]
+        swap_volume = units / 100_000_000
         vwap = usd_units / units
-        # A thin or manipulated market cannot move the chart more than 2%.
-        weight = 0.20 * min(1.0, units / 100_000_000)
-        bounded = min(1.10 * ref, max(0.90 * ref, vwap))
-        combined[stamp] = ref + weight * (bounded - ref)
-        details[stamp] = (vwap, units / 100_000_000)
+        weight = swap_volume / (swap_volume + venue_volume)
+        combined[stamp] = vwap * weight + venue_price * (1.0 - weight)
+        details[stamp] = (vwap, swap_volume, venue_volume)
     return [
         ([t, p, *details[t]] if t in details else [t, p])
         for t, p in sorted(combined.items())
