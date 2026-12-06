@@ -354,6 +354,22 @@ class XMRInterface(CoinInterface):
         return self._core_version
 
     def getBlockchainInfo(self):
+        if self.coin_type() == Coins.XMR:
+            node = self.rpc2("get_info", timeout=self._rpctimeout)
+            height = node["height"]
+            target = max(height, node.get("target_height", 0))
+            bootstrap = node.get("untrusted", False)
+            if bootstrap:
+                height = min(height, node.get("height_without_bootstrap", 0))
+            progress = height / target if target else 0.0
+            if bootstrap or node.get("synchronized") is not True:
+                progress = min(progress, 0.9999)
+            return {
+                "blocks": height,
+                "known_block_count": target,
+                "bootstrapping": bootstrap,
+                "verificationprogress": progress,
+            }
         get_height = self.getChainHeight(full_output=True)
         rv = {
             "blocks": get_height["height"],

@@ -28,6 +28,7 @@ import zmq
 
 
 from . import __version__
+from .util.xbt_history import XbtPriceHistory
 from .base import BaseApp
 from .basicswap_util import (
     ActionTypes,
@@ -60,6 +61,8 @@ from .basicswap_util import (
     XmrSplitMsgTypes,
 )
 from .chainparams import (
+    INTERNAL_WALLET_COINS,
+    require_public_wallet,
     Coins,
     chainparams,
     evm_contract_coins,
@@ -108,6 +111,7 @@ from .util import (
     InactiveCoin,
     IncompatibleProtocol,
     LockedCoinError,
+    OfferAmountError,
     RevokedOffer,
     TemporaryError,
     b2h,
@@ -714,6 +718,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         self._volume_cache = {}
         self._pending_bid_notifications = set()
         self._price_cache_lock = threading.Lock()
+        self.xbt_price_history = XbtPriceHistory(self.readURL)
         self._rate_limit_backoff = {}
         self._price_fetch_thread = None
         self._price_fetch_running = False
@@ -827,6 +832,11 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         try:
             self.db_version = self.getIntKV("db_version", cursor, CURRENT_DB_VERSION)
             self.db_data_version = self.getIntKV("db_data_version", cursor, 0)
+            if not db_exists:
+                self.setIntKV("paperclip_xbt_wire_id", int(Coins.XBT), cursor)
+            self._xbt_wallet_key_index = self.getIntKV(
+                "paperclip_xbt_wallet_key_index", cursor, int(Coins.XBT), update_if_default=False
+            )
             self._contract_count = self.getIntKV("contract_count", cursor, 0)
         finally:
             self.closeDB(cursor)
@@ -1972,6 +1982,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
     def checkCoinsReady(self, coin_from, coin_to) -> None:
         check_coins = (coin_from, coin_to)
         for c in check_coins:
+            require_public_wallet(c)
             ci = self.ci(c)
             if self._restrict_unknown_seed_wallets and not ci.knownWalletSeed():
                 try:
@@ -4047,6 +4058,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
     def validateSwapType(self, coin_from, coin_to, swap_type):
 
         for coin in (coin_from, coin_to):
+            require_public_wallet(coin)
             if coin in self.balance_only_coins:
                 raise ValueError(f"Invalid coin: {coin.name}")
 
@@ -4620,9 +4632,12 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         amount_to: int = extra_options.get(
             "amount_to", int((amount * rate) // ci_from.COIN())
         )
-        self.validateOfferAmounts(
-            coin_from_t, coin_to_t, amount, amount_to, min_bid_amount
-        )
+        try:
+            self.validateOfferAmounts(
+                coin_from_t, coin_to_t, amount, amount_to, min_bid_amount
+            )
+        except ValueError as exc:
+            raise OfferAmountError(str(exc)) from exc
         # Recalculate the rate so it will match the bid rate
         rate: int = ci_from.make_int(amount_to / amount, r=1)
 
@@ -5224,7 +5239,8 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 raise ValueError("grindForEd25519Key failed")
 
     def getWalletKey(self, coin_type, key_num, for_ed25519=False) -> bytes:
-        key_path_base = "44445555h/1h/{}/{}".format(int(coin_type), key_num)
+        wallet_index = self._xbt_wallet_key_index if coin_type == Coins.XBT else int(coin_type)
+        key_path_base = "44445555h/1h/{}/{}".format(wallet_index, key_num)
 
         if not for_ed25519:
             return self.getWalletKeyAtPath(key_path_base)
@@ -17312,6 +17328,11 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
     def editSettings(self, coin_name: str, data):
         self.log.info(f"Updating settings {coin_name}.")
+        if coin_name in ("bitcoin", "bitcoinblake2b") and data.get("connection_type") == "rpc":
+            ensure(self.settings["chainclients"][coin_name].get("startos_rpc_ready"),
+                   "Select Local node (RPC) in StartOS and restart BasicSwap first.")
+            data = dict(data, manage_daemon=False)
+
         settings_changed = False
         suggest_reboot = False
         migration_message = None
@@ -17812,6 +17833,24 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         }
         return rv
 
+    @staticmethod
+    def setMoneroWalletSync(coin, info):
+        if coin != Coins.XMR:
+            return
+        daemon = info.get("blocks") or 0
+        target = max(daemon, info.get("known_block_count") or 0)
+        wallet = info.get("wallet_blocks") or 0
+        progress = float(info.get("synced") or 0)
+        info["wallet_synced"] = (
+            wallet > 0 and daemon > 0 and wallet + 2 >= daemon
+            and daemon >= target and progress >= 100 and not info.get("locked", True)
+        )
+        if not info["wallet_synced"]:
+            # Truncate so a three-block lag cannot round up to 100 percent.
+            scanned = (10000 * wallet // target) / 100 if target > 0 else 0
+            progress = min(progress, scanned, 99.99)
+        info["synced"] = f"{progress:.2f}"
+
     def getBlockchainInfo(self, coin):
         ci = self.ci(coin)
 
@@ -18140,7 +18179,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
     def getWalletsInfo(self, opts=None):
         rv = {}
-        active_coins = list(self.activeCoins())
+        active_coins = [c for c in self.activeCoins() if c not in INTERNAL_WALLET_COINS]
 
         def fetch_wallet_info(coin):
             key = (
@@ -18151,6 +18190,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
             try:
                 info = self.getWalletInfo(coin)
                 info.update(self.getBlockchainInfo(coin))
+                self.setMoneroWalletSync(coin, info)
                 return (key, info)
             except Exception as ex:
                 return (key, {"name": getCoinName(coin), "error": str(ex)})
@@ -18245,6 +18285,9 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         finally:
             self.closeDB(cursor)
 
+        if Coins.XMR in rv:
+            self.setMoneroWalletSync(Coins.XMR, rv[Coins.XMR])
+
         if opts is not None and "coin_id" in opts:
             return rv
 
@@ -18279,7 +18322,8 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
             rv = []
             now: int = self.getTime()
 
-            query_suffix: str = ""
+            internal_ids = ",".join(str(int(c)) for c in sorted(INTERNAL_WALLET_COINS))
+            query_suffix = f" AND coin_from NOT IN ({internal_ids}) AND coin_to NOT IN ({internal_ids})"
             query_data: dict = {"now": now}
 
             if sent:
@@ -18499,6 +18543,9 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         if "addr_id" in filters:
             query_str += " AND addr_id = :addr_id "
             query_data["addr_id"] = filters["addr_id"]
+        if filters.get("local_sender_only"):
+            query_str += " AND addr != :network_addr "
+            query_data["network_addr"] = self.network_addr
         if "addressnote" in filters:
             query_str += " AND note LIKE :note "
             query_data["note"] = "%" + filters["addressnote"] + "%"
@@ -18553,10 +18600,16 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         try:
             cursor = self.openDB()
             rv = []
-            q = cursor.execute(
-                "SELECT sa.addr, ki.label FROM smsgaddresses AS sa LEFT JOIN knownidentities AS ki ON sa.addr = ki.address WHERE sa.use_type = ? AND sa.active_ind = 1 ORDER BY sa.addr_id DESC",
-                (use_type,),
+            query = (
+                "SELECT sa.addr, ki.label FROM smsgaddresses AS sa "
+                "LEFT JOIN knownidentities AS ki ON sa.addr = ki.address "
+                "WHERE sa.use_type = ? AND sa.active_ind = 1"
             )
+            params = [use_type]
+            if use_type in (AddressTypes.OFFER, AddressTypes.BID):
+                query += " AND sa.addr != ?"
+                params.append(self.network_addr)
+            q = cursor.execute(query + " ORDER BY sa.addr_id DESC", params)
             for row in q:
                 rv.append((row[0], row[1]))
             return rv
@@ -18897,6 +18950,8 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
     def prepareSMSGAddress(self, addr_send_from, use_type, cursor):
         if addr_send_from is None:
             return self.newSMSGAddress(use_type=use_type, cursor=cursor)[0]
+        if addr_send_from == self.network_addr:
+            raise ValueError("Choose New Address or a local messaging address to send from.")
         use_addr = addr_send_from
         self.editSMSGAddress(
             use_addr, 1, use_type=use_type, cursor=cursor
@@ -19111,7 +19166,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     and upcased_ticker.lower() in ticker_map
                 ):
                     enabled_chart_coins.append(upcased_ticker)
-        return enabled_chart_coins
+        return [ticker for ticker in enabled_chart_coins if ticker != "PART"]
 
     def isRateSourceEnabled(self, rate_source: str) -> bool:
         return self.settings.get("rate_sources", {}).get(rate_source, True)

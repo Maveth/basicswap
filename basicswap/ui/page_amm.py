@@ -13,10 +13,17 @@ import subprocess
 import threading
 import traceback
 import sys
+from functools import wraps
+from pathlib import Path
+from decimal import Decimal, InvalidOperation
 from urllib import parse
-from basicswap import AMM_VERSION
-from .util import listAvailableCoinsWithBalances
+from basicswap import AMM_VERSION, amm_safety as safety
+from basicswap.chainparams import Coins, chainparams
+from basicswap.util import format_amount
+from .util import getCoinName, listAvailableCoinsWithBalances
 
+AMM_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "createoffers.py"
+amm_lifecycle_lock = threading.RLock()
 DEFAULT_AMM_CONFIG_FILE = "createoffers.json"
 DEFAULT_AMM_STATE_FILE = "createoffers_state.json"
 
@@ -72,9 +79,12 @@ def get_amm_state_path(swap_client, state_file=None):
     return os.path.join(ensure_amm_dir(swap_client), state_file)
 
 
-def get_amm_script_path(swap_client):
-    """Get the path to the AMM script"""
-    return os.path.join(swap_client.data_dir, "basicswap", "scripts", "createoffers.py")
+def serialized_lifecycle(operation):
+    @wraps(operation)
+    def run(*args, **kwargs):
+        with amm_lifecycle_lock:
+            return operation(*args, **kwargs)
+    return run
 
 
 def log_capture_thread(process, swap_client, api_token):
@@ -142,48 +152,29 @@ def log_capture_thread(process, swap_client, api_token):
         except Exception as e:
             swap_client.log.error(f"Error capturing AMM log: {str(e)}")
 
+    process.stdout.close()
     with amm_log_lock:
-        amm_status = "stopped"
-        amm_log_buffer.append("AMM process has stopped.")
-        swap_client.log.info("AMM process has stopped.")
         if swap_client._amm_api_token == api_token:
             swap_client._amm_api_token = None
+            amm_status = "stopped"
+            amm_log_buffer.append("AMM process has stopped.")
+            swap_client.log.info("AMM process has stopped.")
+
+
+def is_amm_worker(pid):
+    # Match argv fields, not free text in unrelated process commands.
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0", 2)
+    except (ProcessLookupError, FileNotFoundError, PermissionError):
+        return False
+    return argv[:2] == [os.fsencode(sys.executable), os.fsencode(AMM_SCRIPT)]
 
 
 def check_existing_amm_processes():
-    """Check for existing AMM processes and return their PIDs"""
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["ps", "aux"], capture_output=True, text=True, timeout=10
-        )
-
-        existing_pids = []
-        for line in result.stdout.split("\n"):
-            if (
-                (
-                    "basicswap.amm.createoffers" in line
-                    or "scripts/createoffers.py" in line
-                    or "createoffers.py" in line
-                )
-                and "grep" not in line
-                and "python" in line
-            ):
-                parts = line.split()
-                if len(parts) > 1:
-                    try:
-                        pid = int(parts[1])
-                        existing_pids.append(pid)
-                    except (ValueError, IndexError):
-                        continue
-
-        return existing_pids
-    except Exception as e:
-        print(f"Error checking for existing AMM processes: {e}")
-        return []
+    return [int(pid) for pid in os.listdir("/proc") if pid.isdigit() and is_amm_worker(pid)]
 
 
+@serialized_lifecycle
 def kill_existing_amm_processes(swap_client):
     """Kill any existing AMM processes"""
     existing_pids = check_existing_amm_processes()
@@ -199,6 +190,8 @@ def kill_existing_amm_processes(swap_client):
             import os
             import signal
 
+            if not is_amm_worker(pid):
+                continue
             os.kill(pid, signal.SIGTERM)
 
             import time
@@ -206,9 +199,9 @@ def kill_existing_amm_processes(swap_client):
             time.sleep(1)
 
             try:
-                os.kill(pid, 0)
-                os.kill(pid, signal.SIGKILL)
-                swap_client.log.warning(f"Force killed AMM process {pid}")
+                if is_amm_worker(pid):
+                    os.kill(pid, signal.SIGKILL)
+                    swap_client.log.warning(f"Force killed AMM process {pid}")
             except ProcessLookupError:
                 pass
 
@@ -239,12 +232,18 @@ def kill_existing_amm_processes(swap_client):
     return True, "No AMM processes needed termination"
 
 
+@serialized_lifecycle
 def start_amm_process(
     swap_client, host, port, config_file=None, state_file=None, debug=False
 ):
     """Start the AMM process with proper duplicate prevention"""
     global amm_process, amm_log_buffer, amm_status, amm_config_file, amm_state_file, amm_debug
 
+    if host not in ("localhost", "127.0.0.1") or int(port) != swap_client.settings.get("htmlport", 12700):
+        return False, "Use this service's local BasicSwap API host and port."
+    host = "127.0.0.1"
+    if not AMM_SCRIPT.is_file():
+        return False, "The packaged AMM worker is missing."
     amm_debug = debug
 
     existing_pids = check_existing_amm_processes()
@@ -280,13 +279,11 @@ def start_amm_process(
             default_config["min_seconds_between_bids"] = 15
             default_config["max_seconds_between_bids"] = 60
 
-        with open(config_path, "w") as f:
-            json.dump(default_config, f, indent=4)
+        safety.save_config(config_path, default_config)
 
-    script_path = get_amm_script_path(swap_client)
     cmd = [
         sys.executable,
-        script_path,
+        str(AMM_SCRIPT),
         "--host",
         host,
         "--port",
@@ -339,9 +336,13 @@ def start_amm_process(
 
         return True, f"AMM process started with PID {amm_process.pid}"
     except Exception as e:
+        with amm_log_lock:
+            if swap_client._amm_api_token == amm_api_token:
+                swap_client._amm_api_token = None
         return False, f"Failed to start AMM process: {str(e)}"
 
 
+@serialized_lifecycle
 def start_amm_process_force(
     swap_client, host, port, config_file=None, state_file=None, debug=False
 ):
@@ -358,6 +359,7 @@ def start_amm_process_force(
     return start_amm_process(swap_client, host, port, config_file, state_file, debug)
 
 
+@serialized_lifecycle
 def stop_amm_process(swap_client=None):
     """Stop the AMM process and any orphaned processes"""
     global amm_status, amm_process
@@ -631,8 +633,8 @@ def page_amm(self, _, post_string):
     config_exists = os.path.exists(config_path)
     state_exists = os.path.exists(state_path)
 
-    script_path = get_amm_script_path(swap_client)
-    script_exists = os.path.exists(script_path)
+    script_path = str(AMM_SCRIPT)
+    script_exists = AMM_SCRIPT.is_file()
 
     config_content = ""
     config_data = {}
@@ -695,8 +697,7 @@ def page_amm(self, _, post_string):
             ]
 
         try:
-            with open(config_path, "w") as f:
-                json.dump(default_config, f, indent=4)
+            safety.save_config(config_path, default_config)
             config_exists = True
             config_content = json.dumps(default_config, indent=4)
             config_data = default_config
@@ -896,8 +897,7 @@ def page_amm(self, _, post_string):
                             except ValueError:
                                 pass
 
-                    with open(config_path, "w") as f:
-                        json.dump(current_config, f, indent=4)
+                    safety.save_config(config_path, current_config)
 
                     config_content = json.dumps(current_config, indent=4)
                     config_data = current_config
@@ -912,14 +912,13 @@ def page_amm(self, _, post_string):
                 try:
                     parsed_config = json.loads(config_content)
 
-                    validation_errors = validate_amm_config(parsed_config)
+                    validation_errors = validate_amm_config(parsed_config, swap_client.chain)
                     if validation_errors:
                         for validation_error in validation_errors:
                             err_messages.append(validation_error)
                         raise ValueError("Config validation failed")
 
-                    with open(config_path, "w") as f:
-                        f.write(config_content)
+                    safety.save_config(config_path, json.loads(config_content))
 
                     config_data = parsed_config
 
@@ -1019,10 +1018,12 @@ def page_amm(self, _, post_string):
                     if "offers" not in current_config:
                         current_config["offers"] = []
 
+                    errors = validate_amm_config({"offers": [new_offer]}, swap_client.chain)
+                    if errors:
+                        raise ValueError("; ".join(errors))
                     current_config["offers"].append(new_offer)
 
-                    with open(config_path, "w") as f:
-                        json.dump(current_config, f, indent=4)
+                    safety.save_config(config_path, current_config)
 
                     config_content = json.dumps(current_config, indent=4)
                     config_data = current_config
@@ -1099,8 +1100,7 @@ def page_amm(self, _, post_string):
 
                     current_config["bids"].append(new_bid)
 
-                    with open(config_path, "w") as f:
-                        json.dump(current_config, f, indent=4)
+                    safety.save_config(config_path, current_config)
 
                     config_content = json.dumps(current_config, indent=4)
                     config_data = current_config
@@ -1206,8 +1206,7 @@ def page_amm(self, _, post_string):
                     ]
 
                 try:
-                    with open(config_path, "w") as f:
-                        json.dump(default_config, f, indent=4)
+                    safety.save_config(config_path, default_config)
                     config_content = json.dumps(default_config, indent=4)
                     messages.append("Created default configuration file")
                 except Exception as e:
@@ -1244,6 +1243,7 @@ def page_amm(self, _, post_string):
     coins = listAvailableCoinsWithBalances(swap_client)
 
     template = server.env.get_template("amm.html")
+    reconcile_disabled_offers(swap_client)
     return self.render_template(
         template,
         {
@@ -1270,6 +1270,7 @@ def page_amm(self, _, post_string):
             "amm_autostart": swap_client.settings.get("amm_autostart", False),
             "debug_ui_mode": swap_client.debug_ui,
             "coins": coins,
+            "offer_minimums": offer_coin_minimums(swap_client.chain),
         },
     )
 
@@ -1354,10 +1355,20 @@ def amm_debug_api(swap_client, post_string, params=None):
 
 VALID_OFFER_MODES = ("legacy", "one_time", "fixed_total", "standing")
 MIN_OFFER_VALID_SECONDS = 600
-MIN_AMOUNT_STEP = 0.001
 
 
-def validate_amm_config(config_data):
+def offer_coin_minimums(chain):
+    minimums = {}
+    for coin, params in chainparams.items():
+        value = format_amount(params[chain]["min_amount"], params["decimal_places"])
+        for alias in (params["name"], params["ticker"], getCoinName(coin)):
+            minimums[alias.lower()] = value
+    for variant, base in ((Coins.PART_ANON, Coins.PART), (Coins.PART_BLIND, Coins.PART), (Coins.LTC_MWEB, Coins.LTC)):
+        minimums[getCoinName(variant).lower()] = minimums[getCoinName(base).lower()]
+    return minimums
+
+
+def validate_amm_config(config_data, chain="mainnet"):
     errors = []
 
     if not isinstance(config_data, dict):
@@ -1368,6 +1379,7 @@ def validate_amm_config(config_data):
         errors.append("'offers' must be a list")
         offers = []
 
+    minimums = offer_coin_minimums(chain)
     for idx, offer in enumerate(offers):
         if not isinstance(offer, dict):
             errors.append(f"Offer #{idx + 1} must be an object")
@@ -1386,24 +1398,31 @@ def validate_amm_config(config_data):
         elif coin_from == coin_to:
             errors.append(f"{label}: coin_from and coin_to must be different")
 
+        minimum = minimums.get(str(coin_from).lower())
+        if coin_from and minimum is None:
+            errors.append(f"{label}: unknown selling coin {coin_from}")
         try:
-            amount = float(offer.get("amount", 0))
+            amount = Decimal(str(offer.get("amount", 0)))
+            if not amount.is_finite():
+                raise ValueError
             if amount <= 0:
                 errors.append(f"{label}: amount must be greater than zero")
-        except (TypeError, ValueError):
+            elif minimum and amount < Decimal(minimum):
+                errors.append(f"{label}: amount must be at least {minimum} {coin_from}")
+        except (InvalidOperation, ValueError):
             errors.append(f"{label}: amount must be a number")
             amount = 0
 
         if "amount_step" in offer:
             try:
-                amount_step = float(offer["amount_step"])
-                if amount_step < MIN_AMOUNT_STEP:
-                    errors.append(
-                        f"{label}: amount_step must be at least {MIN_AMOUNT_STEP}"
-                    )
-                elif amount > 0 and amount_step > amount:
+                step = Decimal(str(offer["amount_step"]))
+                if not step.is_finite():
+                    raise ValueError
+                if minimum and step < Decimal(minimum):
+                    errors.append(f"{label}: amount_step must be at least {minimum} {coin_from}")
+                elif amount > 0 and step > amount:
                     errors.append(f"{label}: amount_step cannot exceed amount")
-            except (TypeError, ValueError):
+            except (InvalidOperation, ValueError):
                 errors.append(f"{label}: amount_step must be a number")
 
         if "offer_valid_seconds" in offer:
@@ -1431,12 +1450,12 @@ def validate_amm_config(config_data):
 
         if offer_mode == "fixed_total":
             try:
-                total_to_sell = float(offer.get("total_to_sell", 0))
-                if total_to_sell < amount:
+                total_to_sell = Decimal(str(offer.get("total_to_sell", 0)))
+                if not total_to_sell.is_finite() or total_to_sell < amount:
                     errors.append(
                         f"{label}: total_to_sell must be at least the offer amount"
                     )
-            except (TypeError, ValueError):
+            except (InvalidOperation, ValueError):
                 errors.append(f"{label}: total_to_sell must be a number")
 
     bids = config_data.get("bids", [])
@@ -1616,6 +1635,7 @@ def get_amm_template_runtime(swap_client, config_data=None, state_data=None):
             entry["fixed_total_sold"] = get_live_offer_fills(
                 swap_client, offer_ids, sold_by_offer
             )
+            entry["fixed_total_sold"] += sum(float(b.get("sold", 0)) for b in state_data.get("prebids", {}).get(template_id, []))
             if (
                 entry["fixed_total_budget"] > 0
                 and entry["fixed_total_sold"] >= entry["fixed_total_budget"]
@@ -1674,6 +1694,53 @@ def get_amm_bid_runtime(swap_client, config_data=None, state_data=None):
     return runtime
 
 
+_withdrawal_lock = threading.RLock()
+
+
+def reconcile_disabled_offers(swap_client):
+    """Recheck owned offers even when the external maker process is stopped."""
+    with _withdrawal_lock:
+        pending = False
+        try:
+            with open(get_amm_config_path(swap_client)) as fp:
+                config = json.load(fp)
+            enabled = {t.get("id") or t["name"] for t in config.get("offers", []) if t.get("enabled", True)}
+            enabled.update(t["name"] for t in config.get("offers", []) if t.get("enabled", True) and t.get("name"))
+            state = safety.load_state(get_amm_state_path(swap_client))
+            intent = state.get("pending_action", {})
+            pending = intent.get("endpoint") == "offers/new" and intent.get("template") not in enabled
+            targets = set(state.get("retired_offers", []))
+            for key, records in state.get("offers", {}).items():
+                if key not in enabled:
+                    targets.update(rec["offer_id"] for rec in records)
+            for oid in targets:
+                try:
+                    offer = swap_client.getOffer(bytes.fromhex(oid))
+                    if offer is None or not offer.was_sent or offer.active_ind != 1 or offer.expire_at <= swap_client.getTime():
+                        continue
+                    swap_client.revokeOffer(bytes.fromhex(oid), refuse_if_negotiating=True)
+                    # Revoke is a network message. Verify the local book applied it.
+                    confirmed = swap_client.getOffer(bytes.fromhex(oid))
+                    if confirmed and confirmed.active_ind == 1 and confirmed.expire_at > swap_client.getTime():
+                        pending = True
+                except Exception as exc:
+                    pending = True
+                    swap_client.log.warning(f"AMM offer withdrawal pending for {oid}: {exc}")
+        except Exception as exc:
+            pending = True
+            swap_client.log.warning(f"AMM offer reconciliation pending: {exc}")
+        if pending and getattr(swap_client, "_amm_withdrawal_timer", None) is None:
+            def retry():
+                with _withdrawal_lock:
+                    swap_client._amm_withdrawal_timer = None
+                    reconcile_disabled_offers(swap_client)
+            timer = threading.Timer(30, retry)
+            timer.daemon = True
+            swap_client._amm_withdrawal_timer = timer
+            timer.start()
+        return pending
+
+
 def amm_config_api(swap_client, post_string, params=None):
     """API endpoint to save the AMM config file without a full page reload."""
     try:
@@ -1694,7 +1761,7 @@ def amm_config_api(swap_client, post_string, params=None):
         except json.JSONDecodeError as e:
             return {"success": False, "error": f"Invalid JSON: {str(e)}"}
 
-        validation_errors = validate_amm_config(config_data)
+        validation_errors = validate_amm_config(config_data, swap_client.chain)
         if validation_errors:
             return {
                 "success": False,
@@ -1703,14 +1770,15 @@ def amm_config_api(swap_client, post_string, params=None):
             }
 
         config_path = get_amm_config_path(swap_client)
-        with open(config_path, "w") as f:
-            json.dump(config_data, f, indent=4)
+        safety.save_config(config_path, config_data)
+        pending = reconcile_disabled_offers(swap_client)
 
         swap_client.log.info("AMM config saved via API")
         return {
             "success": True,
             "config_data": config_data,
             "message": "Config file saved successfully",
+            "withdrawal_pending": pending,
         }
 
     except Exception as e:

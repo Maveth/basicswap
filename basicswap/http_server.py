@@ -39,6 +39,7 @@ from .util import (
     toBool,
 )
 from .chainparams import (
+    require_public_wallet,
     Coins,
     chainparams,
 )
@@ -870,6 +871,7 @@ class HttpHandler(BaseHTTPRequestHandler):
                 except Exception:
                     raise ValueError("Unknown Coin Type")
 
+                require_public_wallet(coin_type)
                 if coin_type in (Coins.DCR,):
                     call_type = "http"
 

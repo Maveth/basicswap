@@ -272,16 +272,8 @@
           return { success: false, error: `Offer "${offer.name}" is missing required Amount Step (privacy feature).` };
         }
 
-        const amountStep = parseFloat(offer.amount_step);
-        const amount = parseFloat(offer.amount);
-
-        if (amountStep <= 0 || amountStep < 0.001) {
-          return { success: false, error: `Offer "${offer.name}" has invalid Amount Step. Must be >= 0.001.` };
-        }
-
-        if (amountStep > amount) {
-          return { success: false, error: `Offer "${offer.name}" Amount Step (${amountStep}) cannot be greater than offer amount (${amount}).` };
-        }
+        const sizeError = window.AmmTemplateValidation.offerSizeError(offer);
+        if (sizeError) return { success: false, error: `Offer "${offer.name}": ${sizeError}` };
       }
 
       return { success: true };

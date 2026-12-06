@@ -35,6 +35,10 @@ class AutomationConstraintTemporary(ValueError):
     pass
 
 
+class OfferAmountError(ValueError):
+    """Local amount validation rejected the offer before publication."""
+
+
 class BalanceError(ValueError):
     pass
 
