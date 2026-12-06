@@ -128,19 +128,18 @@ def parseOfferFormData(swap_client, form_data, page_data, options={}):
         errors.append("Amount From")
 
     try:
-        if have_data_entry(form_data, "amt_bid_min") is False:
-            if options.get("add_min_bid_amt", False) is True:
-                parsed_data["amt_bid_min"] = ci_from.chainparams_network()["min_amount"]
-            else:
-                raise ValueError("missing")
+        if options.get("add_min_bid_amt") and not have_data_entry(form_data, "amt_bid_min"):
+            parsed_data["amt_bid_min"] = ci_from.min_amount()
         else:
-            page_data["amt_bid_min"] = get_data_entry(form_data, "amt_bid_min")
-            parsed_data["amt_bid_min"] = inputAmount(page_data["amt_bid_min"], ci_from)
-
-            if (
-                parsed_data["amt_bid_min"] < 0
-                or parsed_data["amt_bid_min"] > parsed_data["amt_from"]
-            ):
+            bid_min = get_data_entry_or(form_data, "amt_bid_min", "")
+            if not bid_min and options.get("wizard_defaults"):
+                bid_min = (
+                    ci_from.format_amount(ci_from.min_amount())
+                    if coin_from == Coins.BTC else format_amount(1, 3)
+                )
+            page_data["amt_bid_min"] = bid_min
+            parsed_data["amt_bid_min"] = inputAmount(bid_min, ci_from)
+            if not 0 <= parsed_data["amt_bid_min"] <= parsed_data["amt_from"]:
                 errors.append("Minimum Purchase Quantity out of range")
     except Exception:
         errors.append("Minimum Purchase Quantity")
@@ -705,7 +704,7 @@ def page_newoffer(self, url_split, post_string, get_string=""):
         "lockmins": 30,  # used in debug mode
         "debug_ui": swap_client.debug_ui,
         "automation_strat_id": -1,
-        "amt_bid_min": format_amount(1, 3),
+        "amt_bid_min": "",
         "swap_type": strSwapType(SwapTypes.XMR_SWAP),
     }
 
@@ -720,7 +719,9 @@ def page_newoffer(self, url_split, post_string, get_string=""):
     parsed_data = {}
     if form_data:
         try:
-            parsed_data, errors = parseOfferFormData(swap_client, form_data, page_data)
+            parsed_data, errors = parseOfferFormData(
+                swap_client, form_data, page_data, options={"wizard_defaults": True}
+            )
             for e in errors:
                 err_messages.append(str(e))
         except Exception as e:

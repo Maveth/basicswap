@@ -102,7 +102,7 @@
                 <label class="block mb-1.5 text-sm font-medium text-coolGray-800 dark:text-white">Minimum purchase</label>
                 <div class="relative">
                   <div class="flex absolute inset-y-0 left-0 items-center pl-3 pointer-events-none">{{ select_bid_amount_svg | safe }}</div>
-                  <input class="pl-10 hover:border-blue-500 bg-gray-50 text-gray-900 appearance-none pr-3 dark:bg-gray-500 dark:text-white border border-gray-300 dark:border-gray-400 dark:text-gray-50 dark:placeholder-white text-sm rounded-lg outline-none focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 focus:ring-0" type="text" id="amt_bid_min" name="amt_bid_min" value="{{ data.amt_bid_min }}" title="Bids with an amount below the minimum bid value will be discarded">
+                  <input class="pl-10 hover:border-blue-500 bg-gray-50 text-gray-900 appearance-none pr-3 dark:bg-gray-500 dark:text-white border border-gray-300 dark:border-gray-400 dark:text-gray-50 dark:placeholder-white text-sm rounded-lg outline-none focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 focus:ring-0" type="text" id="amt_bid_min" name="amt_bid_min" placeholder="Automatic" value="{{ data.amt_bid_min }}" title="Bids with an amount below the minimum bid value will be discarded">
                 </div>
                 <p class="text-xs text-gray-500 dark:text-gray-300 mt-2">Bids smaller than this are discarded.</p>
               </div>
