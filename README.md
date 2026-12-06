@@ -43,7 +43,9 @@ In essence, **BasicSwap** operates merely as a decentralized messaging protocol 
 
 ## Available Assets
 
-BasicSwap is compatible with the following digital assets.
+The table below lists the assets supported by this `dev` branch.
+
+The [Paperclip runtime](https://github.com/connorslab/basicswap/tree/paperclip/runtime) also supports **Bitcoin Blake2b (XBT)**. The [Paperclip Docker release](https://github.com/connorslab/basicswap-docker#trading-pairs) enables six assets by default: Bitcoin (BTC), Bitcoin Blake2b (XBT), Litecoin (LTC), Monero (XMR), Ethereum (ETH), and USDC on Arc.
 
 <table>
   <tr>
