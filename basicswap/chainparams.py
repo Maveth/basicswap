@@ -47,7 +47,7 @@ class Coins(IntEnum):
     ETH = 19
     STABLE = 20
     ARC = 21
-    XBT = 22
+    XBT = 23
 
 
 class Fiat(IntEnum):

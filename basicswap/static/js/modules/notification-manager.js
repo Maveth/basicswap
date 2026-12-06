@@ -284,7 +284,7 @@ function ensureToastContainer() {
       15: 'LTC (MWEB)',
       17: 'BCH',
       18: 'DOGE',
-      22: 'XBT'
+      23: 'XBT'
     };
     return coinMap[coinId] || `Coin ${coinId}`;
   }
@@ -306,7 +306,7 @@ function ensureToastContainer() {
       15: 100000000,    // LTC (MWEB) - 8 decimals
       17: 100000000,    // BCH - 8 decimals
       18: 100000000,    // DOGE - 8 decimals
-      22: 100000000     // XBT - 8 decimals
+      23: 100000000     // XBT - 8 decimals
     };
 
     const divisor = divisors[coinId] || 100000000;
