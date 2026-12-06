@@ -324,7 +324,7 @@
                 <th class="p-0" data-sortable="true" data-column-index="0">
                   <div class="py-3 pl-4 justify-center bg-coolGray-200 dark:bg-gray-600">
                     <span class="text-sm mr-1 text-gray-600 dark:text-gray-300 font-semibold">Time</span>
-                     <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-0">↓</span>
+                     <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-0" aria-hidden="true">&#8597;</span>
                   </div>
                 </th>
                 <th class="p-0 hidden xl:block">
@@ -358,13 +358,13 @@
                 <th class="p-0" data-sortable="true" data-column-index="6">
                   <div class="py-3 px-4 bg-coolGray-200 dark:bg-gray-600 text-right flex items-center justify-end">
                     <span class="text-sm text-gray-600 dark:text-gray-300 font-semibold">Rate</span>
-                    <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-6">↓</span>
+                    <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-6" aria-hidden="true">&#8597;</span>
                   </div>
                 </th>
                 <th class="p-0" data-sortable="true" data-column-index="7">
                   <div class="py-3 bg-coolGray-200 dark:bg-gray-600 text-center flex items-center justify-center">
                     <span class="text-sm text-gray-600 dark:text-gray-300 font-semibold">Market +/-</span>
-                    <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-7">↓</span>
+                    <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-7" aria-hidden="true">&#8597;</span>
                   </div>
                 </th>
                 <th class="p-0">
@@ -413,6 +413,6 @@
 </section>
 
 <input type="hidden" name="formid" value="{{ form_id }}">
-<script src="/static/js/pages/offers-page.js"></script>
+<script src="/static/js/pages/offers-page.js?v={{ static_v }}"></script>
 
  {% include 'footer.html' %}

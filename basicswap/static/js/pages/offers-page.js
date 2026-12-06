@@ -314,7 +314,7 @@ function updateCoinBadges(filterType) {
                 <span>${coinName}</span>
                 <button type="button" class="ml-1 text-current hover:text-red-500 focus:outline-none remove-coin-btn">
                     <span class="sr-only">Remove ${coinName}</span>
-                    Ãƒâ€”
+                    &times;
                 </button>
             `;
 
@@ -2382,12 +2382,12 @@ function initializeTableEvents() {
     document.querySelectorAll('th[data-sortable="true"]').forEach(header => {
         CleanupManager.addListener(header, 'click', () => {
             const columnIndex = parseInt(header.getAttribute('data-column-index'));
-            handleTableSort(columnIndex, header);
+            handleTableSort(columnIndex);
         });
     });
 }
 
-function handleTableSort(columnIndex, header) {
+function handleTableSort(columnIndex) {
     if (currentSortColumn === columnIndex) {
         if (currentSortDirection === null) {
             currentSortDirection = 'desc';
@@ -2402,45 +2402,7 @@ function handleTableSort(columnIndex, header) {
         currentSortDirection = 'desc';
     }
 
-    document.querySelectorAll('th[data-sortable="true"]').forEach(th => {
-        const columnSpan = th.querySelector('span:not(.sort-icon)');
-        const icon = th.querySelector('.sort-icon');
-        const thisColumnIndex = parseInt(th.getAttribute('data-column-index'));
-
-        if (thisColumnIndex === columnIndex) {
-            if (columnSpan) {
-                columnSpan.classList.remove('text-gray-600', 'dark:text-gray-300');
-                columnSpan.classList.add('text-blue-500', 'dark:text-blue-500');
-            }
-            if (icon) {
-                icon.classList.remove('text-gray-600', 'dark:text-gray-400');
-                icon.classList.add('text-blue-500', 'dark:text-blue-500');
-
-                if (currentSortDirection === 'desc') {
-                    icon.textContent = 'Ã¢â€ â€œ';
-                } else if (currentSortDirection === 'asc') {
-                    icon.textContent = 'Ã¢â€ â€˜';
-                } else {
-                    icon.textContent = 'Ã¢â€ â€œ';
-                    columnSpan.classList.remove('text-blue-500', 'dark:text-blue-500');
-                    columnSpan.classList.add('text-gray-600', 'dark:text-gray-300');
-                    icon.classList.remove('text-blue-500', 'dark:text-blue-500');
-                    icon.classList.add('text-gray-600', 'dark:text-gray-400');
-                }
-            }
-        } else {
-            if (columnSpan) {
-                columnSpan.classList.remove('text-blue-500', 'dark:text-blue-500');
-                columnSpan.classList.add('text-gray-600', 'dark:text-gray-300');
-            }
-            if (icon) {
-                icon.classList.remove('text-blue-500', 'dark:text-blue-500');
-                icon.classList.add('text-gray-600', 'dark:text-gray-400');
-                icon.textContent = 'Ã¢â€ â€œ';
-            }
-        }
-    });
-
+    updateSortIndicators();
     saveFilterSettings();
 
     if (window.sortTimeout) {
@@ -2527,16 +2489,23 @@ function loadSavedSettings() {
 }
 
 function updateSortIndicators() {
-    document.querySelectorAll('.sort-icon').forEach(icon => {
-        icon.classList.remove('text-blue-500');
-        icon.textContent = 'Ã¢â€ â€œ';
+    document.querySelectorAll('th[data-sortable="true"]').forEach(header => {
+        const active = Number(header.dataset.columnIndex) === currentSortColumn && currentSortDirection !== null;
+        const icon = header.querySelector('.sort-icon');
+        const label = header.querySelector('span:not(.sort-icon)');
+        if (active) {
+            header.setAttribute('aria-sort', currentSortDirection === 'asc' ? 'ascending' : 'descending');
+        } else {
+            header.removeAttribute('aria-sort');
+        }
+        icon.textContent = active ? (currentSortDirection === 'asc' ? '\u2191' : '\u2193') : '\u2195';
+        for (const element of [label, icon]) {
+            element.classList.toggle('text-blue-500', active);
+            element.classList.toggle('dark:text-blue-500', active);
+            element.classList.toggle('text-gray-600', !active);
+            element.classList.toggle(element === label ? 'dark:text-gray-300' : 'dark:text-gray-400', !active);
+        }
     });
-
-    const sortIcon = document.getElementById(`sort-icon-${currentSortColumn}`);
-    if (sortIcon) {
-        sortIcon.textContent = currentSortDirection === 'asc' ? 'Ã¢â€ â€˜' : 'Ã¢â€ â€œ';
-        sortIcon.classList.add('text-blue-500');
-    }
 }
 
 document.addEventListener('DOMContentLoaded', async function() {
@@ -2582,15 +2551,6 @@ document.addEventListener('DOMContentLoaded', async function() {
                 WebSocketManager.connect();
             }
         }
-
-        document.querySelectorAll('th[data-sortable="true"]').forEach(header => {
-            CleanupManager.addListener(header, 'click', () => {
-                const columnIndex = parseInt(header.getAttribute('data-column-index'), 10);
-                if (columnIndex !== null && !isNaN(columnIndex)) {
-                    handleTableSort(columnIndex, header);
-                }
-            });
-        });
 
         if (window.NetworkManager) {
             NetworkManager.addHandler('online', () => {
