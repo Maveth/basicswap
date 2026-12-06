@@ -2393,6 +2393,7 @@ function stopAutoRefresh() {
 
 async function initializeTableAndData() {
     loadSavedSettings();
+    updateSortIndicators();
     updateClearFiltersButton();
     initializeTableEvents();
     initializeTooltips();
@@ -2443,7 +2444,6 @@ function loadSavedSettings() {
         if (settings.sortColumn !== undefined) {
             currentSortColumn = settings.sortColumn;
             currentSortDirection = settings.sortDirection;
-            updateSortIndicators();
         }
     }
 }
