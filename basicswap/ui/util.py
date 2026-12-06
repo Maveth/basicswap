@@ -13,6 +13,7 @@ from basicswap.util import (
     format_timestamp,
 )
 from basicswap.chainparams import (
+    INTERNAL_WALLET_COINS,
     Coins,
     chainparams,
     evm_contract_coins,
@@ -899,7 +900,7 @@ def listAvailableCoins(swap_client, with_variants=True, split_from=False):
     coins_from = []
     coins = []
     for k, v in swap_client.coin_clients.items():
-        if k not in chainparams:
+        if k not in chainparams or k in INTERNAL_WALLET_COINS:
             continue
         if v["connection_type"] in ("rpc", "electrum", "web3"):
             coins.append((int(k), getCoinName(k)))
@@ -926,7 +927,7 @@ def listAvailableCoinsWithBalances(swap_client, with_variants=True, split_from=F
     coins = []
 
     for k, v in swap_client.coin_clients.items():
-        if k not in chainparams:
+        if k not in chainparams or k in INTERNAL_WALLET_COINS:
             continue
         if v["connection_type"] in ("rpc", "electrum", "web3"):
 

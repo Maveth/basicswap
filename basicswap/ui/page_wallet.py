@@ -17,6 +17,8 @@ from basicswap.util import (
     format_timestamp,
 )
 from basicswap.chainparams import (
+    INTERNAL_WALLET_COINS,
+    require_public_wallet,
     Coins,
     getCoinIdFromTicker,
     xmr_based_coins,
@@ -54,6 +56,8 @@ def format_wallet_data(swap_client, ci, w):
         "connection_type": connection_type,
     }
 
+    if "wallet_synced" in w:
+        wf["wallet_synced"] = w["wallet_synced"]
     if "wallet_blocks" in w:
         wf["wallet_blocks"] = w["wallet_blocks"]
 
@@ -228,6 +232,8 @@ def page_wallets(self, url_split, post_string):
     sk = sorted(wallets.keys())
 
     for k in sk:
+        if k in INTERNAL_WALLET_COINS:
+            continue
         w = wallets[k]
         if "error" in w:
             wallets_formatted.append({"cid": str(int(k)), "error": w["error"]})
@@ -270,6 +276,7 @@ def page_wallet(self, url_split, post_string):
     summary = swap_client.getSummary()
 
     coin_id = getCoinIdFromTicker(wallet_ticker)
+    require_public_wallet(coin_id)
 
     page_data = {}
     messages = []

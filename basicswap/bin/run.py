@@ -279,7 +279,16 @@ def startXmrWalletDaemon(node_dir, bin_dir, wallet_bin, opts=[]):
                         )
                     )
                     needs_rewrite = True
-    args += opts
+    # The StartOS wallet uses a loopback transport that verifies the selected
+    # HTTPS daemon's certificate and hostname for every remote connection.
+    # Both wallet preparation and normal operation call this launcher.
+    if wallet_bin == "monero-wallet-rpc":
+        args += [
+            "--daemon-address", "http://127.0.0.1:28182",
+            "--untrusted-daemon", "--daemon-ssl", "disabled",
+        ]
+    else:
+        args += opts
 
     if needs_rewrite:
         logger.info("Rewriting wallet config")

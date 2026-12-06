@@ -312,10 +312,7 @@ const SummaryManager = (function() {
       webSocket.close();
     }
 
-    const wsPort = window.config?.wsPort ||
-                   (typeof determineWebSocketPort === 'function' ? determineWebSocketPort() : '11700');
-
-    const wsUrl = "ws://" + window.location.hostname + ":" + wsPort;
+    const wsUrl = `wss://${window.location.host}/ws`;
     webSocket = new WebSocket(wsUrl);
 
     webSocket.onopen = () => {

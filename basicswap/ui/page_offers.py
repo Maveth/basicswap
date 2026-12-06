@@ -91,7 +91,11 @@ def parseOfferFormData(swap_client, form_data, page_data, options={}):
             parsed_data["addr_to"] = addr_to
 
     if have_data_entry(form_data, "addr_from"):
-        page_data["addr_from"] = get_data_entry(form_data, "addr_from")
+        addr_from = get_data_entry(form_data, "addr_from")
+        # Older offer forms could select the public bulletin address as the sender.
+        page_data["addr_from"] = (
+            "-1" if not addr_from or addr_from == swap_client.network_addr else addr_from
+        )
         parsed_data["addr_from"] = value_or_none(page_data["addr_from"])
     else:
         parsed_data["addr_from"] = None
@@ -1354,7 +1358,7 @@ def page_offers(self, url_split, post_string, sent=False):
             "historical_chart_coins": [
                 ticker
                 for ticker in enabled_chart_coins
-                if getExchangeName(getCoinIdFromTicker(ticker), "coingecko.com")
+                if ticker == "XBT" or getExchangeName(getCoinIdFromTicker(ticker), "coingecko.com")
             ],
         },
     )

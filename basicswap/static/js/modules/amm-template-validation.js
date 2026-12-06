@@ -1,7 +1,27 @@
 (function() {
     const VALID_OFFER_MODES = ['legacy', 'one_time', 'fixed_total', 'standing'];
     const MIN_OFFER_VALID_SECONDS = 600;
-    const MIN_AMOUNT_STEP = 0.001;
+    function minimumFor(coin) {
+        const value = window.ammTablesConfig.offerMinimums[String(coin).toLowerCase()];
+        return value ? value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : '';
+    }
+
+    function offerSizeError(offer) {
+        const minimum = minimumFor(offer.coin_from);
+        if (!minimum) return 'Select a selling coin with a known minimum.';
+        const amount = Number(offer.amount);
+        if (!Number.isFinite(amount) || amount < Number(minimum)) {
+            return 'Offer amount must be at least ' + minimum + ' ' + offer.coin_from + '.';
+        }
+        if (offer.amount_step !== undefined) {
+            const step = Number(offer.amount_step);
+            if (!Number.isFinite(step) || step < Number(minimum)) {
+                return 'Offer size increment must be at least ' + minimum + ' ' + offer.coin_from + '.';
+            }
+            if (step > amount) return 'Offer size increment cannot exceed the offer amount.';
+        }
+        return '';
+    }
 
     function isPositiveNumber(value) {
         const n = parseFloat(value);
@@ -21,22 +41,9 @@
             errors.push('Coin From and Coin To must be different.');
         }
 
-        if (!isPositiveNumber(offer.amount)) {
-            errors.push('Amount must be greater than zero.');
-        }
-
-        const amount = parseFloat(offer.amount);
-
-        if (offer.amount_step !== undefined && offer.amount_step !== null && offer.amount_step !== '') {
-            const step = parseFloat(offer.amount_step);
-            if (isNaN(step)) {
-                errors.push('Offer Size Increment must be a valid number.');
-            } else if (step < MIN_AMOUNT_STEP) {
-                errors.push('Offer Size Increment must be at least ' + MIN_AMOUNT_STEP + '.');
-            } else if (!isNaN(amount) && step > amount) {
-                errors.push('Offer Size Increment cannot be greater than the offer amount.');
-            }
-        }
+        const amount = Number(offer.amount);
+        const sizeError = offerSizeError(offer);
+        if (sizeError) errors.push(sizeError);
 
         if (offer.offer_valid_seconds !== undefined && offer.offer_valid_seconds !== null && offer.offer_valid_seconds !== '') {
             const seconds = parseInt(offer.offer_valid_seconds);
@@ -90,7 +97,8 @@
     window.AmmTemplateValidation = {
         VALID_OFFER_MODES: VALID_OFFER_MODES,
         MIN_OFFER_VALID_SECONDS: MIN_OFFER_VALID_SECONDS,
-        MIN_AMOUNT_STEP: MIN_AMOUNT_STEP,
+        minimumFor: minimumFor,
+        offerSizeError: offerSizeError,
         validateOffer: validateOffer,
         validateBid: validateBid
     };

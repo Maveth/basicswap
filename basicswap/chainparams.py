@@ -50,6 +50,15 @@ class Coins(IntEnum):
     XBT = 23
 
 
+# StartOS only: these coin clients supply the private local key wallet.
+INTERNAL_WALLET_COINS = frozenset((Coins.PART, Coins.PART_BLIND, Coins.PART_ANON))
+
+
+def require_public_wallet(coin):
+    if coin in INTERNAL_WALLET_COINS:
+        raise ValueError("Particl is reserved for the offline signing wallet.")
+
+
 class Fiat(IntEnum):
     USD = -1
     GBP = -2

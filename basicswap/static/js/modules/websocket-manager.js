@@ -95,7 +95,7 @@ const WebSocketManager = (function() {
                     return false;
                 }
 
-                ws = new WebSocket(`ws://${window.location.hostname}:${wsPort}`);
+                ws = new WebSocket(`wss://${window.location.host}/ws`);
                 setupEventHandlers();
 
                 const timeoutFn = () => {
