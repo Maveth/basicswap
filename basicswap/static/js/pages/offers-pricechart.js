@@ -481,7 +481,8 @@ destroyChart: function() {
           backgroundColor: gradient,
           tension: 0.4,
           fill: true,
-          pointRadius: 2,
+          pointRadius: ctx => ctx.raw?.volume ? 5 : 2,
+          pointBackgroundColor: ctx => ctx.raw?.volume ? '#ed8936' : 'rgba(77, 132, 240, 1)',
           pointHoverRadius: 4,
         }]
       },
@@ -581,6 +582,8 @@ destroyChart: function() {
             padding: 8,
             displayColors: false,
             callbacks: {
+              afterLabel: item => item.raw?.volume
+                ? [`Swap average: $${item.raw.swapPrice.toFixed(2)}`, `Reported volume: ${item.raw.volume} XBT`] : '',
               title: (tooltipItems) => {
                 const date = new Date(tooltipItems[0].parsed.x);
                 if (window.config.currentResolution === 'day') {
@@ -643,7 +646,8 @@ destroyChart: function() {
       let rawDataPoints = [];
 
       if (Array.isArray(data)) {
-        rawDataPoints = data.map(([timestamp, price]) => ({
+        rawDataPoints = data.map(([timestamp, price, swapPrice, volume]) => ({
+          swapPrice, volume,
           time: new Date(timestamp).getTime(),
           close: price
         }));
@@ -672,7 +676,7 @@ destroyChart: function() {
         const days = chartConfig.resolutions[window.config.currentResolution].days;
         const points = rawDataPoints.filter(p => p.time >= now - days * 86400000 &&
           p.time <= now && Number.isFinite(p.close) && p.close > 0);
-        return points.length < 2 ? [] : points.map(p => ({ x: p.time, y: p.close }));
+        return points.length < 2 ? [] : points.map(p => ({ x: p.time, y: p.close, swapPrice: p.swapPrice, volume: p.volume }));
       }
 
       let preparedData = [];
@@ -810,7 +814,9 @@ destroyChart: function() {
       if (chartData.length > 0 && chartModule.chart) {
         if (coinSymbol === 'XBT' && coverage) {
           const date = p => new Date(p.x).toISOString().slice(0, 10);
-          coverage.textContent = `Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;
+          const hours = chartData.filter(p => p.volume).length;
+          const pricing = hours ? `Swap volume included in ${hours} hourly ${hours === 1 ? 'price' : 'prices'} (orange). ` : 'Reference prices only. ';
+          coverage.textContent = pricing + `Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;
         }
         chartModule.chart.data.datasets[0].data = chartData;
         chartModule.chart.data.datasets[0].label = `${coinSymbol} Price (USD)`;

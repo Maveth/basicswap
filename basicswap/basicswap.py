@@ -718,6 +718,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         self._volume_cache = {}
         self._pending_bid_notifications = set()
         self._price_cache_lock = threading.Lock()
+        self._next_market_report = 0
         self.xbt_price_history = XbtPriceHistory(self.readURL)
         self._rate_limit_backoff = {}
         self._price_fetch_thread = None
@@ -16595,6 +16596,18 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 del self._electrum_spend_check_futures[k]
 
         self.updateNetwork()
+
+        if (
+            self.settings.get("market_publish_from")
+            and time.monotonic() >= self._next_market_report
+        ):
+            self._next_market_report = time.monotonic() + 60
+            try:
+                from .network.nostr.market import publish_reports
+
+                publish_reports(self, self.getTime())
+            except Exception as ex:
+                self.log.warning(f"Nostr market report deferred: {ex}")
 
         try:
             # TODO: Wait for blocks / txns, would need to check multiple coins

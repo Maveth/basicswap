@@ -24,6 +24,7 @@ from websocket import WebSocketPayloadException
 from websocket._abnf import continuous_frame, frame_buffer
 
 from basicswap.util import TemporaryError
+from . import market
 
 logging.getLogger("websocket").setLevel(logging.CRITICAL)
 
@@ -107,6 +108,8 @@ class PendingPublish:
         self.event_json: str = json.dumps(["EVENT", event], separators=(",", ":"))
         expiration = getTagValue(event, "expiration")
         self.expire_at = None if expiration is None else int(expiration)
+        if event.get("kind") == market.KIND:
+            self.expire_at = event["created_at"] + market.HISTORY
         self.attempts: int = 0
         self.retry_at: float = 0.0
         self.rejected = {}
@@ -273,7 +276,7 @@ class RelayThread(threading.Thread):
 
     def isReceiving(self) -> bool:
         with self._sub_lock:
-            return self.connected and self.subscribed >= set(self.subscriptionIds())
+            return self.connected and f"{self.sub_id}0" in self.subscribed
 
     def subscribe(self, ws) -> None:
         for i, sub_filter in enumerate(self.client.getSubscriptionFilters()):
@@ -511,6 +514,8 @@ class NostrClient:
             0, min(int(min_incoming_pow), MAX_POW_TARGET_BITS)
         )
         self.subscribe_since_seconds: int = subscribe_since_seconds
+        self.market_reports = market.MarketReports([])
+        self.market_sent = set()
         self.abort_event = abort_event if abort_event is not None else threading.Event()
 
         self.socks_proxy_host = None
@@ -577,13 +582,24 @@ class NostrClient:
 
     def getSubscriptionFilters(self) -> list:
         since: int = int(time.time()) - self.subscribe_since_seconds
-        return [
+        filters = [
             {
                 "kinds": [BSX_NOSTR_KIND],
                 "#t": [self.broadcast_tag],
                 "since": since,
             },
         ]
+
+        if self.market_reports.authors:
+            filters.append(
+                {
+                    "kinds": [market.KIND],
+                    "#t": [market.TOPIC],
+                    "authors": sorted(self.market_reports.authors),
+                    "since": int(time.time()) - market.HISTORY,
+                }
+            )
+        return filters
 
     def haveSeenSmsgId(self, smsg_id: bytes, mark: bool = True) -> bool:
         with self.mutex:
@@ -606,6 +622,9 @@ class NostrClient:
             if len(event["content"]) > MAX_EVENT_CONTENT_LEN:
                 return
             # Relays are not obliged to honour REQ filters
+            if event.get("kind") == market.KIND:
+                self.market_reports.accept(event, verifyEvent, int(time.time()))
+                return
             if event.get("kind") != BSX_NOSTR_KIND:
                 return
             with self.mutex:
@@ -699,6 +718,8 @@ class NostrClient:
 
     def publishEvent(self, event: dict, *, process_on_ack: bool = False) -> None:
         with self.mutex:
+            if event["kind"] == market.KIND and len(self._pending_publishes) >= 8:
+                raise TemporaryError("Nostr market publication deferred.")
             if len(self._pending_publishes) >= MAX_PENDING_PUBLISHES:
                 raise TemporaryError("Too many Nostr publications queued.")
             self._pending_publishes[event["id"]] = PendingPublish(event, process_on_ack)
