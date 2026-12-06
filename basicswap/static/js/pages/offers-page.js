@@ -314,7 +314,7 @@ function updateCoinBadges(filterType) {
                 <span>${coinName}</span>
                 <button type="button" class="ml-1 text-current hover:text-red-500 focus:outline-none remove-coin-btn">
                     <span class="sr-only">Remove ${coinName}</span>
-                    ×
+                    Ãƒâ€”
                 </button>
             `;
 
@@ -754,7 +754,29 @@ async function fetchPricesAsync() {
     }
 }
 
-async function fetchOffers() {
+let loadingOffers = null;
+let refreshOffersAgain = false;
+
+function fetchOffers() {
+    if (loadingOffers) {
+        refreshOffersAgain = true;
+        return loadingOffers;
+    }
+    loadingOffers = (async () => {
+        try {
+            do {
+                refreshOffersAgain = false;
+                await loadOffers();
+            } while (refreshOffersAgain);
+        } finally {
+            loadingOffers = null;
+        }
+    })();
+    return loadingOffers;
+}
+
+async function loadOffers() {
+    const cacheKey = isSentOffers ? 'sent_offers_cached' : 'public_offers_cached';
     const refreshButton = document.getElementById('refreshOffers');
     const refreshIcon = document.getElementById('refreshIcon');
     const refreshText = document.getElementById('refreshText');
@@ -818,9 +840,9 @@ async function fetchOffers() {
         jsonData = formatInitialData(processedData);
         originalJsonData = [...jsonData];
 
-        CacheManager.set('offers_cached', jsonData, 'offers');
+        CacheManager.set(cacheKey, jsonData, 'offers');
 
-        applyFilters();
+        applyFilters({ preservePage: true, skipSkeleton: true });
         updatePaginationInfo();
 
         fetchPricesAsync().then(prices => {
@@ -836,11 +858,11 @@ async function fetchOffers() {
         console.error('[Debug] Error fetching offers:', error);
         NetworkManager.handleNetworkError(error);
 
-        const cachedOffers = CacheManager.get('offers_cached');
+        const cachedOffers = CacheManager.get(cacheKey);
         if (cachedOffers?.value) {
             jsonData = cachedOffers.value;
             originalJsonData = [...jsonData];
-            applyFilters();
+            applyFilters({ preservePage: true, skipSkeleton: true });
         }
         ui.displayErrorMessage('Failed to fetch offers. Please try again later.');
     } finally {
@@ -2005,7 +2027,7 @@ function applyFilters(options = {}) {
 
     try {
         window.filterTimeout = CleanupManager.setTimeout(() => {
-            currentPage = 1;
+            if (!options.preservePage) currentPage = 1;
             jsonData = filterAndSortData();
             updateOffersTable(options);
             updateClearFiltersButton();
@@ -2273,15 +2295,7 @@ function initializeTableEvents() {
                 const previousPrices = cachedPrices ? cachedPrices.value : null;
                 CacheManager.clear();
                 window.isManualRefresh = true;
-                const endpoint = isSentOffers ? '/json/sentoffers' : '/json/offers';
-                const response = await fetch(endpoint);
-                if (!response.ok) {
-                    throw new Error(`HTTP error! status: ${response.status}`);
-                }
-                const newData = await response.json();
-                const processedNewData = Array.isArray(newData) ? newData : Object.values(newData);
-                jsonData = formatInitialData(processedNewData);
-                originalJsonData = [...jsonData];
+                await fetchOffers();
                 const priceData = await fetchLatestPrices();
                 if (!priceData && previousPrices) {
                     console.log('Using previous price data after failed refresh');
@@ -2403,11 +2417,11 @@ function handleTableSort(columnIndex, header) {
                 icon.classList.add('text-blue-500', 'dark:text-blue-500');
 
                 if (currentSortDirection === 'desc') {
-                    icon.textContent = '↓';
+                    icon.textContent = 'Ã¢â€ â€œ';
                 } else if (currentSortDirection === 'asc') {
-                    icon.textContent = '↑';
+                    icon.textContent = 'Ã¢â€ â€˜';
                 } else {
-                    icon.textContent = '↓';
+                    icon.textContent = 'Ã¢â€ â€œ';
                     columnSpan.classList.remove('text-blue-500', 'dark:text-blue-500');
                     columnSpan.classList.add('text-gray-600', 'dark:text-gray-300');
                     icon.classList.remove('text-blue-500', 'dark:text-blue-500');
@@ -2422,7 +2436,7 @@ function handleTableSort(columnIndex, header) {
             if (icon) {
                 icon.classList.remove('text-blue-500', 'dark:text-blue-500');
                 icon.classList.add('text-gray-600', 'dark:text-gray-400');
-                icon.textContent = '↓';
+                icon.textContent = 'Ã¢â€ â€œ';
             }
         }
     });
@@ -2445,17 +2459,7 @@ function startAutoRefresh() {
         clearInterval(autoRefreshInterval);
     }
 
-    autoRefreshInterval = CleanupManager.setInterval(async () => {
-        try {
-
-            const response = await fetch(isSentOffers ? '/json/sentoffers' : '/json/offers');
-            if (response.ok) {
-
-            }
-        } catch (error) {
-            console.error('[Auto-refresh] Error during background refresh:', error);
-        }
-    }, REFRESH_INTERVAL);
+    autoRefreshInterval = CleanupManager.setInterval(fetchOffers, REFRESH_INTERVAL);
 }
 
 function stopAutoRefresh() {
@@ -2525,12 +2529,12 @@ function loadSavedSettings() {
 function updateSortIndicators() {
     document.querySelectorAll('.sort-icon').forEach(icon => {
         icon.classList.remove('text-blue-500');
-        icon.textContent = '↓';
+        icon.textContent = 'Ã¢â€ â€œ';
     });
 
     const sortIcon = document.getElementById(`sort-icon-${currentSortColumn}`);
     if (sortIcon) {
-        sortIcon.textContent = currentSortDirection === 'asc' ? '↑' : '↓';
+        sortIcon.textContent = currentSortDirection === 'asc' ? 'Ã¢â€ â€˜' : 'Ã¢â€ â€œ';
         sortIcon.classList.add('text-blue-500');
     }
 }
@@ -2568,87 +2572,9 @@ document.addEventListener('DOMContentLoaded', async function() {
         }
 
         if (window.WebSocketManager) {
-            WebSocketManager.addMessageHandler('message', async (data) => {
-                if (data.event === 'new_offer' || data.event === 'offer_revoked') {
-                    try {
-
-                        const fetchWithRetry = async (url, maxRetries = 3) => {
-                            for (let i = 0; i < maxRetries; i++) {
-                                try {
-                                    const response = await fetch(url);
-                                    if (!response.ok) {
-                                        throw new Error(`HTTP error! status: ${response.status}`);
-                                    }
-                                    return response;
-                                } catch (error) {
-                                    if (i === maxRetries - 1) throw error;
-
-                                    await new Promise(resolve => CleanupManager.setTimeout(resolve, 100 * Math.pow(2, i)));
-                                }
-                            }
-                        };
-
-                        const offersResponse = await fetchWithRetry(isSentOffers ? '/json/sentoffers' : '/json/offers');
-                        const newData = await offersResponse.json();
-                        const processedNewData = Array.isArray(newData) ? newData : Object.values(newData);
-                        const newFormattedData = formatInitialData(processedNewData);
-
-                        const oldOfferIds = originalJsonData.map(o => o.offer_id).sort().join(',');
-                        const newOfferIds = newFormattedData.map(o => o.offer_id).sort().join(',');
-                        const dataChanged = oldOfferIds !== newOfferIds;
-
-                        if (!dataChanged) {
-                            return;
-                        }
-
-                        jsonData = newFormattedData;
-                        originalJsonData = [...jsonData];
-
-                        const previousPrices = latestPrices;
-                        let priceData;
-                        if (window.PriceManager) {
-                            priceData = await window.PriceManager.getPrices(false);
-                        } else {
-                            priceData = await fetchLatestPrices();
-                        }
-
-                        if (priceData) {
-                            latestPrices = priceData;
-                            CacheManager.set('prices_oracle', priceData, 'prices');
-                        } else if (previousPrices) {
-                            latestPrices = previousPrices;
-                        }
-
-                        applyFilters({ incremental: true, skipSkeleton: true });
-                        updateProfitLossDisplays();
-
-                        document.querySelectorAll('.usd-value').forEach(usdValue => {
-                            const coinName = usdValue.getAttribute('data-coin');
-                            if (coinName) {
-                                const priceKey = getPriceKey(coinName);
-                                const price = latestPrices[priceKey]?.usd;
-                                if (price !== undefined && price !== null) {
-                                    const amount = parseFloat(usdValue.getAttribute('data-amount') || '0');
-                                    if (!isNaN(amount) && amount > 0) {
-                                        const calculatedUSD = amount * price;
-                                        const formattedUSD = calculatedUSD < 0.01
-                                            ? calculatedUSD.toFixed(8) + ' USD'
-                                            : calculatedUSD.toFixed(2) + ' USD';
-
-                                        if (usdValue.textContent !== formattedUSD) {
-                                            usdValue.textContent = formattedUSD;
-                                        }
-                                    }
-                                }
-                            }
-                        });
-
-                        updatePaginationInfo();
-
-                    } catch (error) {
-                        console.error('Error during WebSocket-triggered refresh:', error);
-                        NetworkManager.handleNetworkError(error);
-                    }
+            WebSocketManager.addMessageHandler('message', (data) => {
+                if (['new_offer', 'offer_created', 'offer_revoked', 'offer_expired'].includes(data.event)) {
+                    fetchOffers();
                 }
             });
 

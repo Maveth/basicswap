@@ -786,7 +786,12 @@ class BSXNetwork:
                     )
             elif network_type == MessageNetworks.NOSTR:
                 if smsg_msg:
-                    forwardNostrMsg(self, network, smsg_msg)
+                    forwardNostrMsg(
+                        self,
+                        network,
+                        smsg_msg,
+                        process_on_ack=payload_hex[:2] == f"{MessageTypes.OFFER_REVOKE:02x}",
+                    )
                 else:
                     net_message_id, smsg_msg = sendNostrMsg(
                         self,
