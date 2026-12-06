@@ -2492,6 +2492,7 @@ function updateSortIndicators() {
     document.querySelectorAll('th[data-sortable="true"]').forEach(header => {
         const active = Number(header.dataset.columnIndex) === currentSortColumn && currentSortDirection !== null;
         const icon = header.querySelector('.sort-icon');
+        if (!icon) return;
         const label = header.querySelector('span:not(.sort-icon)');
         if (active) {
             header.setAttribute('aria-sort', currentSortDirection === 'asc' ? 'ascending' : 'descending');
