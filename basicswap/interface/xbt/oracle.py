@@ -7,7 +7,6 @@ import time
 NONKYC_USDT = "nonkyc.io/xbt-usdt"
 NONKYC_BTC = "nonkyc.io/xbt-btc"
 XBT_LIVE = "xbt.live"
-XBT_SOURCES = (NONKYC_USDT, NONKYC_BTC, XBT_LIVE, "coinpaprika.com")
 
 
 def positive(value):
@@ -53,22 +52,3 @@ def market_quote(read_url, source, oldest):
         return None
     price = positive(data["lastPrice"]) * positive(data["secondaryUsdValue"])
     return positive(price), positive(data["volumeUsdNumber"]), None
-
-
-def weighted_quote(rows):
-    """Rows are (source, USD price, 24-hour USD volume)."""
-    markets = {}
-    for source, price, volume in rows:
-        try:
-            markets[source] = positive(price), positive(volume)
-        except (ValueError, TypeError, OverflowError):
-            continue
-    if NONKYC_USDT in markets:
-        markets.pop(XBT_LIVE, None)
-    if not markets:
-        return None
-    total = sum(volume for _, volume in markets.values())
-    price = sum(price * (volume / total) for price, volume in markets.values())
-    if math.isfinite(total) and math.isfinite(price):
-        return price, total
-    return None
