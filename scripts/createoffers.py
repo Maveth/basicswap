@@ -1054,117 +1054,12 @@ def process_offers(args, config, script_state) -> None:
         market_rate = None
         if adjust_rates_value in ["true", "only", "all", "minrate"]:
             try:
-                if args.debug:
-                    print(
-                        f"Fetching offers with coin_from_id: {coin_from_data['id']}, coin_to_id: {coin_to_data['id']}"
-                    )
-
-                received_offers = read_json_api(
-                    "offers",
-                    {
-                        "active": "active",
-                        "include_sent": False,
-                        "coin_from": coin_from_data["id"],
-                        "coin_to": coin_to_data["id"],
-                        "with_extra_info": True,
-                    },
+                market_rate = safety.offer_book_rate(
+                    read_json_api, coin_from_data["id"], coin_to_data["id"],
+                    offer_template.get("automation_strategy", "accept_all"),
                 )
-
-                if not isinstance(received_offers, list):
-                    if args.debug:
-                        print(
-                            f"Invalid market offers response type: {type(received_offers)}, content: {received_offers}"
-                        )
-                    received_offers = []
-
             except Exception as e:
-                if args.debug:
-                    print(f"Error getting market offers: {e}")
-                received_offers = []
-
-            if args.debug:
-                coin_from_name = offer_template["coin_from"]
-                coin_to_name = offer_template["coin_to"]
-                print(
-                    f"Found {len(received_offers)} existing offers for {coin_from_name} to {coin_to_name}"
-                )
-
-            if adjust_rates_value in ["true", "only", "all", "minrate"]:
-                original_count = len(received_offers)
-                auto_accept_offers = []
-
-                if "automation_strategy" not in offer_template:
-                    template_strategy = "accept_all"
-                else:
-                    template_strategy = offer_template["automation_strategy"]
-
-                for offer in received_offers:
-                    try:
-                        offer_id = offer.get("offer_id", "unknown")
-                        offer_strat_id = offer.get("automation_strat_id", 0)
-                        if args.debug:
-                            print(
-                                f"Checking offer {offer_id} from {offer['addr_from']}"
-                            )
-                            print(f"Automation strategy ID: {offer_strat_id}")
-
-                        if template_strategy == "accept_all" and offer_strat_id == 1:
-                            auto_accept_offers.append(offer)
-                            if args.debug:
-                                print(
-                                    f"Using {template_strategy}. Offer strategy = {offer_strat_id}. Added offer: {offer_id}"
-                                )
-                        elif template_strategy == "accept_known" and offer_strat_id in [
-                            1,
-                            2,
-                        ]:
-                            auto_accept_offers.append(offer)
-                            if args.debug:
-                                print(
-                                    f"Using {template_strategy}. Offer strategy = {offer_strat_id}. Added offer: {offer_id}"
-                                )
-                        elif template_strategy == "none" or not template_strategy:
-                            auto_accept_offers.append(offer)
-                            if args.debug:
-                                print(
-                                    f"Automation_strategy is disabled. Adding all offers. offer: {offer_id}"
-                                )
-                        elif template_strategy in ["accept_all", "accept_known"]:
-                            if args.debug:
-                                print(
-                                    f"Offer not a match for {template_strategy}. Skipping offer: {offer_id}"
-                                )
-
-                    except Exception as e:
-                        if args.debug:
-                            print(
-                                f"Error checking automation strategy for offer {offer.get('offer_id', 'unknown')}: {e}"
-                            )
-                        continue
-
-                received_offers = auto_accept_offers
-                if args.debug:
-                    print(
-                        f"Filtered to {len(received_offers)} automation_strategy: '{template_strategy}' offers (from {original_count} total)"
-                    )
-
-            # Calculate market rate if offers are available
-            if received_offers:
-                market_rates = [float(offer["rate"]) for offer in received_offers]
-                if market_rates:
-                    min_market_rate = min(market_rates)
-                    max_market_rate = max(market_rates)
-                    avg_market_rate = sum(market_rates) / len(market_rates)
-
-                    # Set market rate to the best rate found
-                    market_rate = min_market_rate
-
-                    # Log market statistics
-                    print(
-                        f"Market statistics ({template_strategy}) - Count: {len(market_rates)}, Avg: {avg_market_rate:.8f}, Min: {min_market_rate:.8f}, Max: {max_market_rate:.8f}"
-                    )
-                else:
-                    print("No valid market rates found in existing offers")
+                print(f"Order book lookup failed for {offer_template['name']}: {e}")
 
         if adjust_rates_value == "false":
             #  Use oracle only, fail if unavailable
@@ -1206,12 +1101,14 @@ def process_offers(args, config, script_state) -> None:
                     f"Using higher rate - Oracle: {oracle_rate}, Market: {market_rate}, Selected: {use_rate}"
                 )
             else:
-                print(
-                    f"ERROR: Failed to obtain market data available in 'all' mode for {offer_template['name']}"
-                )
-                print(
-                    f"Skipping {offer_template['name']} - 'all' mode requires external rates from all sources"
-                )
+                missing = []
+                if not oracle_rate:
+                    missing.append("a fresh oracle rate")
+                if not market_rate:
+                    missing.append("a matching order-book offer")
+                print(f"Skipping {offer_template['name']} - both sources required; missing "
+                      + " and ".join(missing)
+                      + ". To use either source, choose 'Higher available price from the oracle or order book'.")
                 continue
 
         elif adjust_rates_value in ["minrate", "only"]:
