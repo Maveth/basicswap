@@ -22,10 +22,10 @@ rate_sources_ordered = (
     "hyperliquid.xyz",
     "mexc.com",
     "coinlore.com",
-    "coinpaprika.com",
-    "neroswap.com",
     NONKYC_USDT,
     NONKYC_BTC,
+    "coinpaprika.com",
+    "neroswap.com",
     XBT_LIVE,
 )
 
