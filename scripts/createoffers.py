@@ -670,6 +670,35 @@ def withdraw_inactive(args, state, config, sent):
             revoke_offer(row["offer_id"], args, refuse_if_negotiating=True)
 
 
+def pair_post_plan(sent_offers, owned_ids, template_offer_ids, coin_from, coin_to):
+    """Whether this template may add an offer, and which known offers it may revoke.
+
+    A hand offer is absent from owned_ids. It stays up, and it does not by itself
+    block a new post. Its coins are reserved later by the spendable balance.
+
+    A known AMM offer on this same pair blocks a new post. The template that owns
+    the newest known offer revokes the older known ones, so one AMM offer remains.
+    """
+    known = []
+    for row in sent_offers:
+        offer_id = row.get("offer_id")
+        if (
+            not offer_id
+            or row.get("coin_from") != coin_from
+            or row.get("coin_to") != coin_to
+            or offer_id not in owned_ids
+        ):
+            continue
+        known.append(row)
+    if not known:
+        return True, []
+    known.sort(key=lambda item: item.get("created_at") or 0, reverse=True)
+    revoke_ids = []
+    if known[0]["offer_id"] in template_offer_ids:
+        revoke_ids = [row["offer_id"] for row in known[1:]]
+    return False, revoke_ids
+
+
 def process_offers(args, config, script_state) -> None:
     if shutdown_in_progress:
         return
@@ -702,7 +731,6 @@ def process_offers(args, config, script_state) -> None:
     for offer_template in offer_templates:
         if offer_template.get("enabled", True) is False:
             continue
-        offers_found = 0
 
         try:
             coin_from_data = coins_map[offer_template["coin_from"]]
@@ -755,13 +783,18 @@ def process_offers(args, config, script_state) -> None:
         created_offers = script_state.get("offers", {})
         prev_template_offers = created_offers.get(offer_template["id"], [])
 
-        unknown_for_pair = any(
-            row["offer_id"] not in all_owned and row["coin_from"] == coin_from_data["name"]
-            and row["coin_to"] == coin_to_data["name"] for row in sent_offers
+        hand_count = sum(
+            1
+            for row in sent_offers
+            if row.get("offer_id")
+            and row.get("offer_id") not in all_owned
+            and row.get("coin_from") == coin_from_data["name"]
+            and row.get("coin_to") == coin_to_data["name"]
         )
-        if unknown_for_pair:
-            print(f"Skipping {offer_template['name']}: same-pair offer has unknown ownership")
-            continue
+        if hand_count:
+            print(
+                f"{offer_template['name']}: leaving {hand_count} hand offer(s) on this pair in place"
+            )
         pre_sold = prebid_sales(args, script_state, offer_template)
         if pre_sold is None:
             continue
@@ -835,16 +868,12 @@ def process_offers(args, config, script_state) -> None:
             if "offer_id" in prev_offer:
                 template_offer_ids.add(prev_offer["offer_id"])
 
-        matching_sent_offers = []
         for offer in sent_offers:
             offer_id = offer.get("offer_id")
             if not offer_id:
                 continue
 
             if offer_id in template_offer_ids:
-                matching_sent_offers.append(offer)
-                offers_found += 1
-
                 offer_amount_from = float(offer.get("amount_from", 0))
                 min_coin_from_amt = float(offer_template.get("min_coin_from_amt", 0))
 
@@ -875,12 +904,19 @@ def process_offers(args, config, script_state) -> None:
                     )
                     if revoke_offer(offer_id, args, refuse_if_negotiating=True):
                         print("Offer revoked successfully")
-        if len(matching_sent_offers) > 1:
-            matching_sent_offers.sort(key=lambda item: item["created_at"], reverse=True)
-            for old in matching_sent_offers[1:]:
-                revoke_offer(old["offer_id"], args, refuse_if_negotiating=True)
-
-        if offers_found > 0:
+        may_post, revoke_ids = pair_post_plan(
+            sent_offers,
+            all_owned,
+            template_offer_ids,
+            coin_from_data["name"],
+            coin_to_data["name"],
+        )
+        for old_offer_id in revoke_ids:
+            print(
+                f"Revoking older AMM offer {old_offer_id} for {offer_template['name']}"
+            )
+            revoke_offer(old_offer_id, args, refuse_if_negotiating=True)
+        if not may_post:
             continue
 
         try:

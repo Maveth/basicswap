@@ -16,6 +16,7 @@ createoffers = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(createoffers)
 
 reconcile_state_keys = createoffers.reconcile_state_keys
+pair_post_plan = createoffers.pair_post_plan
 
 
 class ReconcileStateKeysTest(unittest.TestCase):
@@ -65,6 +66,91 @@ class ReconcileStateKeysTest(unittest.TestCase):
         changed = reconcile_state_keys(config, state)
         self.assertTrue(changed)
         self.assertEqual(state["bids"], {"bid_1": [{"bid_id": "aa", "active": True}]})
+
+
+class PairPostPlanTest(unittest.TestCase):
+    def test_hand_offer_does_not_block_a_post(self):
+        sent = [
+            {
+                "offer_id": "hand",
+                "coin_from": "Bitcoin Blake2b",
+                "coin_to": "Bitcoin",
+                "created_at": 10,
+            }
+        ]
+        may_post, revoke_ids = pair_post_plan(sent, set(), set(), "Bitcoin Blake2b", "Bitcoin")
+        self.assertTrue(may_post)
+        self.assertEqual(revoke_ids, [])
+
+    def test_own_offer_blocks_a_second_post(self):
+        sent = [
+            {
+                "offer_id": "ours",
+                "coin_from": "Bitcoin Blake2b",
+                "coin_to": "Bitcoin",
+                "created_at": 10,
+            }
+        ]
+        may_post, revoke_ids = pair_post_plan(
+            sent, {"ours"}, {"ours"}, "Bitcoin Blake2b", "Bitcoin"
+        )
+        self.assertFalse(may_post)
+        self.assertEqual(revoke_ids, [])
+
+    def test_newest_owner_revokes_older_known_offers_only(self):
+        sent = [
+            {
+                "offer_id": "hand",
+                "coin_from": "Bitcoin Blake2b",
+                "coin_to": "Bitcoin",
+                "created_at": 5,
+            },
+            {
+                "offer_id": "older",
+                "coin_from": "Bitcoin Blake2b",
+                "coin_to": "Bitcoin",
+                "created_at": 10,
+            },
+            {
+                "offer_id": "newest",
+                "coin_from": "Bitcoin Blake2b",
+                "coin_to": "Bitcoin",
+                "created_at": 20,
+            },
+            {
+                "offer_id": "other-way",
+                "coin_from": "Bitcoin",
+                "coin_to": "Bitcoin Blake2b",
+                "created_at": 30,
+            },
+        ]
+        owned = {"older", "newest", "other-way"}
+        may_post, revoke_ids = pair_post_plan(
+            sent, owned, {"newest"}, "Bitcoin Blake2b", "Bitcoin"
+        )
+        self.assertFalse(may_post)
+        self.assertEqual(revoke_ids, ["older"])
+
+    def test_other_template_keeps_its_newer_offer(self):
+        sent = [
+            {
+                "offer_id": "ours",
+                "coin_from": "Bitcoin Blake2b",
+                "coin_to": "Bitcoin",
+                "created_at": 10,
+            },
+            {
+                "offer_id": "theirs",
+                "coin_from": "Bitcoin Blake2b",
+                "coin_to": "Bitcoin",
+                "created_at": 20,
+            },
+        ]
+        may_post, revoke_ids = pair_post_plan(
+            sent, {"ours", "theirs"}, {"ours"}, "Bitcoin Blake2b", "Bitcoin"
+        )
+        self.assertFalse(may_post)
+        self.assertEqual(revoke_ids, [])
 
 
 if __name__ == "__main__":
