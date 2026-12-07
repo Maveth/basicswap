@@ -1323,7 +1323,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
     def _initElectrumBackend(self, coin, interface) -> bool:
         from .interface.electrumx import DEFAULT_MAX_ELECTRUM_SERVERS
-        from .wallet_backend import ElectrumBackend
+        from .wallet_backend import make_electrum_backend
 
         try:
             proxy_host = self.tor_proxy_host if self.use_tor_proxy else None
@@ -1338,7 +1338,8 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 self.settings.get("max_electrum_servers", DEFAULT_MAX_ELECTRUM_SERVERS),
             )
 
-            backend = ElectrumBackend(
+            backend = make_electrum_backend(
+                interface,
                 coin,
                 self.log,
                 clearnet_servers=clearnet_servers,
@@ -2912,7 +2913,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
             cc = self.coin_clients[coin_type]
             ci = cc.get("interface")
             if not ci or not hasattr(ci, "_backend") or ci._backend is None:
-                from basicswap.wallet_backend import ElectrumBackend
+                from basicswap.wallet_backend import make_electrum_backend
 
                 self.log.info(f"[Sweep {coin_name}] Connecting to electrum server...")
 
@@ -2922,7 +2923,8 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 clearnet_servers = cc.get("electrum_clearnet_servers", None)
                 onion_servers = cc.get("electrum_onion_servers", None)
 
-                backend = ElectrumBackend(
+                backend = make_electrum_backend(
+                    self.ci(coin_type),
                     coin_type,
                     self.log,
                     clearnet_servers=clearnet_servers,
@@ -2947,6 +2949,9 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
             try:
                 detailed_balances = backend.getDetailedBalance(addresses)
+                has_immature = any(
+                    bal.get("immature", 0) for bal in detailed_balances.values()
+                )
                 for addr, bal in detailed_balances.items():
                     confirmed_balance += bal.get("confirmed", 0)
                     unconfirmed_balance += bal.get("unconfirmed", 0)
@@ -2964,6 +2969,11 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 )
                 self._pending_sweeps[coin_type] = self.getTime()
                 return {"skipped": True, "reason": "pending_transactions"}
+
+            if has_immature:
+                self._pending_sweeps[coin_type] = self.getTime()
+                if confirmed_balance <= 0:
+                    return {"skipped": True, "reason": "immature_mining_rewards"}
 
             if confirmed_balance <= 0:
                 self.log.debug(
@@ -3120,7 +3130,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     },
                 )
 
-                if coin_type in self._pending_sweeps:
+                if not has_immature and coin_type in self._pending_sweeps:
                     del self._pending_sweeps[coin_type]
 
                 return {

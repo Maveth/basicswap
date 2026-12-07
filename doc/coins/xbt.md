@@ -16,6 +16,8 @@ Fund both wallets with coins split onto the intended chain. XBT wallet signature
 
 When XBT is the second lock, allow at least 9,000 seconds of encoded first-lock delay with the default settings, plus time for confirmation. XBT uses coin ID 23 on the network. Before switching from an earlier test build, finish pending swaps, revoke open offers and back up the complete data directory. For a standalone installation, use a fresh data directory. Retain the original build and data directory for earlier wallets and swap recovery.
 
+Mining rewards paid directly to this wallet appear as immature until Knots allows the wallet to spend them. On mainnet, rewards mined from block 979,919 during the extended period need 25,921 confirmations. A payment sent from a pool wallet in an ordinary transaction follows the usual deposit confirmation rules.
+
 ## Litecoin, Ethereum and USDC on Arc
 
 With BasicSwap stopped, enable the other wallet on each XBT peer with `basicswap-prepare --addcoin=litecoin`, `basicswap-prepare --addcoin=ethereum`, or `basicswap-prepare --addcoin=arc`. Restart BasicSwap, open **New Offer**, and select **Bitcoin Blake2b** and the other coin in either order.
