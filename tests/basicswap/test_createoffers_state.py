@@ -67,5 +67,22 @@ class ReconcileStateKeysTest(unittest.TestCase):
         self.assertEqual(state["bids"], {"bid_1": [{"bid_id": "aa", "active": True}]})
 
 
+class OfferBookRateTest(unittest.TestCase):
+    def test_usdc_xbt_match_after_initial_page(self):
+        rows = [dict(offer_id=str(i), auto_accept_type=0, rate="0.001") for i in range(25)]
+        rows.append(dict(offer_id="later", auto_accept_type=1, rate="0.007"))
+
+        def api(endpoint, filters):
+            self.assertEqual(endpoint, "offers")
+            self.assertEqual((filters["coin_from"], filters["coin_to"]), (21, 23))
+            self.assertFalse(filters["include_sent"])
+            start = filters["offset"]
+            return rows[start:start + filters["limit"]]
+
+        self.assertEqual(createoffers.safety.offer_book_rate(api, 21, 23, "accept_all"), 0.007)
+        rows.pop()
+        self.assertIsNone(createoffers.safety.offer_book_rate(api, 21, 23, "accept_all"))
+
+
 if __name__ == "__main__":
     unittest.main()

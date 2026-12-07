@@ -105,6 +105,24 @@ def list_rows(api, endpoint, **filters):
             return rows
 
 
+def offer_book_rate(api, coin_from, coin_to, strategy):
+    rows = list_rows(api, "offers", active="active", include_sent=False,
+                     coin_from=coin_from, coin_to=coin_to)
+    rates = []
+    for row in rows:
+        auto_accept = row.get("auto_accept_type", 0)
+        if strategy == "accept_all" and auto_accept != 1:
+            continue
+        if strategy == "accept_known" and auto_accept not in (1, 2):
+            continue
+        if strategy not in ("accept_all", "accept_known", "none", "", None):
+            continue
+        rate = amount(row["rate"])
+        if rate > 0:
+            rates.append(rate)
+    return float(min(rates)) if rates else None
+
+
 def terminal(info):
     state = BidStates(info["bid_state_ind"])
     return (isFinalBidState(state) or state in (BidStates.XMR_SWAP_FAILED_REFUNDED, BidStates.XMR_SWAP_FAILED_SWIPED)
