@@ -17359,7 +17359,8 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
     def editSettings(self, coin_name: str, data):
         self.log.info(f"Updating settings {coin_name}.")
-        if coin_name in ("bitcoin", "bitcoinblake2b") and data.get("connection_type") == "rpc":
+        if (os.getenv("BSX_MANAGED_WALLET_BACKENDS") == "1"
+                and coin_name in ("bitcoin", "bitcoinblake2b") and data.get("connection_type") == "rpc"):
             ensure(self.settings["chainclients"][coin_name].get("startos_rpc_ready"),
                    "Select Local node (RPC) in StartOS and restart BasicSwap first.")
             data = dict(data, manage_daemon=False)
