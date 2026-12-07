@@ -85,6 +85,24 @@ const api = {
                 }
             });
 
+            // The XBT chart uses USD observations. A change quoted in BTC would
+            // describe a different market from the dollar price on this card.
+            if (transformedData.xbt) {
+                try {
+                    const history = await Api.fetchHistoricalData(['XBT'], 'day');
+                    const first = history.XBT?.[0];
+                    const age = first ? Date.now() - first[0] : 0;
+                    // XBT.live samples about every 15 minutes. A partial day
+                    // (e.g. after a feed outage) cannot describe a 24h change.
+                    if (first?.[1] > 0 && Math.abs(age - 86400000) <= 1800000) {
+                        const spot = transformedData.xbt.current_price;
+                        transformedData.xbt.price_change_percentage_24h = (spot / first[1] - 1) * 100;
+                    }
+                } catch (error) {
+                    logger.warn('XBT 24-hour price history unavailable:', error.message);
+                }
+            }
+
             return transformedData;
         } catch (error) {
             console.error('Error in fetchPriceDataXHR:', error);
@@ -1063,7 +1081,7 @@ const app = {
           const volumeKey = coin.symbol.toLowerCase();
           if (volumeData[volumeKey]) {
             coinData.total_volume = volumeData[volumeKey].total_volume;
-            if (!coinData.price_change_percentage_24h && volumeData[volumeKey].price_change_percentage_24h) {
+            if (coinData.price_change_percentage_24h == null && volumeData[volumeKey].price_change_percentage_24h) {
               coinData.price_change_percentage_24h = volumeData[volumeKey].price_change_percentage_24h;
             }
           }
@@ -1294,7 +1312,7 @@ refreshAllData: async function() {
         const volumeKey = coin.symbol.toLowerCase();
         if (volumeData[volumeKey]) {
           coinData.total_volume = volumeData[volumeKey].total_volume;
-          if (!coinData.price_change_percentage_24h && volumeData[volumeKey].price_change_percentage_24h) {
+          if (coinData.price_change_percentage_24h == null && volumeData[volumeKey].price_change_percentage_24h) {
             coinData.price_change_percentage_24h = volumeData[volumeKey].price_change_percentage_24h;
           }
         } else {
@@ -1305,7 +1323,7 @@ refreshAllData: async function() {
               coinData.total_volume = cachedData.value.total_volume;
             }
             if (cachedData && cachedData.value && cachedData.value.price_change_percentage_24h &&
-                !coinData.price_change_percentage_24h) {
+                coinData.price_change_percentage_24h == null) {
               coinData.price_change_percentage_24h = cachedData.value.price_change_percentage_24h;
             }
           } catch (e) {
