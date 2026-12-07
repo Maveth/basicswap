@@ -89,6 +89,7 @@ from .offer_tracking import (
     strOfferTrackingMode,
     validate_offer_budget,
 )
+from .interface.xbt.oracle import XBT_SOURCES, weighted_quote
 from .oracles import (
     filterValidRates,
     getExchangeName,
@@ -19257,8 +19258,10 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 coins = all_coins
             else:
                 coins = [c for c in wanted_coins if c not in fetched]
+            if rate_source in XBT_SOURCES and Coins.XBT in wanted_coins and Coins.XBT not in coins:
+                coins.append(Coins.XBT)
             if not coins:
-                break
+                continue
             backoff_remaining: int = self.rateSourceBackoffRemaining(rate_source)
             if backoff_remaining > 0:
                 self.log.debug(
@@ -19370,6 +19373,24 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
         return set(rates)
 
+    def _xbtUsdQuote(self, saved_ttl):
+        cursor = self.openDB()
+        try:
+            rows = cursor.execute(
+                "SELECT r.source, r.rate, v.volume_24h FROM coinrates r "
+                "JOIN coinvolume v ON v.coin_id = r.currency_from AND v.source = r.source "
+                "AND v.last_updated = r.last_updated "
+                "WHERE r.currency_from = ? AND r.currency_to = ? AND r.last_updated >= ?",
+                (int(Coins.XBT), int(Fiat.USD), int(time.time()) - saved_ttl),
+            )
+            return weighted_quote(
+                row
+                for row in rows
+                if row[0] in XBT_SOURCES and self.isRateSourceEnabled(row[0])
+            )
+        finally:
+            self.closeDB(cursor, commit=False)
+
     def lookupFiatRates(
         self,
         coins_list,
@@ -19379,6 +19400,19 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
     ):
         ensure(len(coins_list) > 0, "Must specify coin/s")
         ensure(saved_ttl >= 0, "Invalid saved time")
+        if rate_source is None and Coins.XBT in coins_list and currency_to == Fiat.USD:
+            others = [coin for coin in coins_list if coin != Coins.XBT]
+            rates = (
+                self.lookupFiatRates(
+                    others, currency_to=currency_to, saved_ttl=saved_ttl
+                )
+                if others
+                else {}
+            )
+            quote = self._xbtUsdQuote(saved_ttl)
+            if quote is not None:
+                rates[Coins.XBT] = quote[0]
+            return rates
         if rate_source is None:
             rate_source = rate_sources_ordered[0]
 
@@ -19448,6 +19482,13 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
     ):
         ensure(len(coins_list) > 0, "Must specify coin/s")
         ensure(saved_ttl >= 0, "Invalid saved time")
+        if rate_source is None and Coins.XBT in coins_list:
+            others = [coin for coin in coins_list if coin != Coins.XBT]
+            rates = self.lookupVolume(others, saved_ttl=saved_ttl) if others else {}
+            quote = self._xbtUsdQuote(saved_ttl)
+            if quote is not None:
+                rates[Coins.XBT] = {"volume_24h": quote[1], "price_change_24h": None}
+            return rates
         if rate_source is None:
             rate_source = rate_sources_ordered[0]
 

@@ -8,10 +8,12 @@ import datetime as dt
 import json
 import math
 import urllib.error
+from functools import partial
 
 from .basicswap_util import fiatTicker
 from .chainparams import Coins, Fiat, chainparams
 from .util import ensure
+from .interface.xbt.oracle import NONKYC_BTC, NONKYC_USDT, XBT_LIVE, market_quote
 
 rate_sources_ordered = (
     "coingecko.com",
@@ -22,6 +24,9 @@ rate_sources_ordered = (
     "coinlore.com",
     "coinpaprika.com",
     "neroswap.com",
+    NONKYC_USDT,
+    NONKYC_BTC,
+    XBT_LIVE,
 )
 
 rate_source_names = {
@@ -33,6 +38,9 @@ rate_source_names = {
     "coinlore.com": "CoinLore",
     "coinpaprika.com": "CoinPaprika",
     "neroswap.com": "neroswap",
+    NONKYC_USDT: "NonKYC XBT/USDT",
+    NONKYC_BTC: "NonKYC XBT/BTC",
+    XBT_LIVE: "XBT.live (NonKYC XBT/USDT)",
 }
 
 
@@ -315,7 +323,17 @@ def fetchNeroswapRates(
     return rates
 
 
+def fetchXbtMarket(source, swap_client, coins_list, currency_to, oldest_valid_update):
+    if Coins.XBT not in coins_list or currency_to != Fiat.USD:
+        return {}
+    quote = market_quote(swap_client.readURL, source, oldest_valid_update)
+    return {Coins.XBT: quote} if quote is not None else {}
+
+
 oracle_fetchers = {
+    NONKYC_USDT: partial(fetchXbtMarket, NONKYC_USDT),
+    NONKYC_BTC: partial(fetchXbtMarket, NONKYC_BTC),
+    XBT_LIVE: partial(fetchXbtMarket, XBT_LIVE),
     "coingecko.com": fetchCoinGeckoRates,
     "kraken.com": fetchKrakenRates,
     "kucoin.com": fetchKuCoinRates,
