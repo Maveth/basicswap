@@ -817,10 +817,7 @@ destroyChart: function() {
         if (coinSymbol === 'XBT' && coverage) {
           const date = p => new Date(p.x).toISOString().slice(0, 10);
           const hours = chartData.filter(p => p.volume).length;
-          const pricing = hours
-            ? `${hours === 1 ? 'The orange point combines' : `The ${hours} orange points combine`} the NonKYC XBT/USDT hourly close with the average USD price of reported BasicSwap trades. Each source is weighted by its XBT volume for that hour. `
-            : 'No BasicSwap trades are included in this range. When eligible trade reports are available, the chart weights their average USD price and the NonKYC hourly close by each source\'s XBT volume. ';
-          coverage.textContent = pricing + `Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;
+          coverage.textContent = `Hours with swap data in this range: ${hours}. Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;
         }
         chartModule.chart.data.datasets[0].data = chartData;
         chartModule.chart.data.datasets[0].label = `${coinSymbol} Price (USD)`;
