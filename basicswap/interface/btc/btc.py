@@ -1137,6 +1137,7 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
         wm = self.getWalletManager()
         if wm is None:
             return
+        total_immature_sats = 0
         total_confirmed_sats = 0
         total_unconfirmed_sats = 0
         addresses = wm.getAllAddresses(
@@ -1147,6 +1148,7 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
         if addresses:
             detailed_balances = self._backend.getDetailedBalance(addresses)
             for bal_info in detailed_balances.values():
+                total_immature_sats += bal_info.get("immature", 0)
                 total_confirmed_sats += bal_info["confirmed"]
                 total_unconfirmed_sats += bal_info["unconfirmed"]
 
@@ -1166,7 +1168,7 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
         result = {
             "balance": balance_btc,
             "unconfirmed_balance": unconfirmed_btc,
-            "immature_balance": 0,
+            "immature_balance": total_immature_sats / self.COIN(),
             "encrypted": True,
             "locked": False,
             "locked_utxos": 0,
@@ -4812,30 +4814,28 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
 
         return base64.b64encode(formatted_sig).decode("utf-8")
 
+    def _electrumProofAddress(self, wm, amount_for):
+        result = wm.findAddressWithCachedBalance(
+            self.coin_type(),
+            amount_for,
+            include_internal=False,
+            max_cache_age=120,
+        )
+
+        if result is None and not wm.hasCachedBalances(self.coin_type()):
+            try:
+                addresses = wm.getAllAddresses(self.coin_type(), include_internal=False)
+                if addresses:
+                    result = self._backend.findAddressWithBalance(addresses, amount_for)
+            except Exception as e:
+                self._log.warning(f"getProofOfFunds: error querying balance: {e}")
+        return result
+
     def getProofOfFunds(self, amount_for, extra_commit_bytes):
         if self.useBackend():
             wm = self.getWalletManager()
             if wm:
-                result = wm.findAddressWithCachedBalance(
-                    self.coin_type(),
-                    amount_for,
-                    include_internal=False,
-                    max_cache_age=120,
-                )
-
-                if result is None and not wm.hasCachedBalances(self.coin_type()):
-                    try:
-                        addresses = wm.getAllAddresses(
-                            self.coin_type(), include_internal=False
-                        )
-                        if addresses:
-                            result = self._backend.findAddressWithBalance(
-                                addresses, amount_for
-                            )
-                    except Exception as e:
-                        self._log.warning(
-                            f"getProofOfFunds: error querying balance: {e}"
-                        )
+                result = self._electrumProofAddress(wm, amount_for)
 
                 ensure(
                     result is not None,

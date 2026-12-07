@@ -158,6 +158,16 @@ def electrum_connection_class(coin_type):
     return ElectrumConnection
 
 
+def make_electrum_backend(interface, coin_type, log, **kwargs):
+    from basicswap.chainparams import Coins
+
+    if coin_type == Coins.XBT:
+        from basicswap.interface.xbt.wallet import XBTElectrumBackend
+
+        return XBTElectrumBackend(coin_type, log, wallet=interface, **kwargs)
+    return ElectrumBackend(coin_type, log, **kwargs)
+
+
 class ElectrumBackend(WalletBackend):
 
     def __init__(
@@ -787,6 +797,7 @@ class ElectrumBackend(WalletBackend):
                             "txid": utxo.get("tx_hash"),
                             "vout": utxo.get("tx_pos"),
                             "value": utxo.get("value", 0),
+                            "height": height,
                             "confirmations": confirmations,
                         }
                     )
