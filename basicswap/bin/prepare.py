@@ -44,6 +44,7 @@ from basicswap.util.rfc2440 import rfc2440_hash_password
 from basicswap.bin.run import (
     startDaemon,
     startXmrWalletDaemon,
+    xmrWalletDaemonOptions,
     getCoreBinName,
     getCoreBinArgs,
     getWalletBinName,
@@ -1055,6 +1056,7 @@ def initialise_wallets(
                             coin_settings["datadir"],
                             coin_settings["bindir"],
                             filename,
+                            xmrWalletDaemonOptions(swap_client, c, coin_settings),
                         )
                     )
             elif coin_settings["manage_daemon"]:
