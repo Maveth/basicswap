@@ -1151,10 +1151,7 @@ def process_offers(args, config, script_state) -> None:
         if use_rate in [oracle_rate, market_rate] or adjust_rates_value == "static":
             use_rate = use_rate * tweak
         if market_rate:
-            market_rate = market_rate * tweak
-            print(
-                f"Calculated market rate: {market_rate} (min market: {min_market_rate}, tweak: {tweak})"
-            )
+            print(f"Calculated market rate: {market_rate * tweak} (market: {market_rate}, tweak: {tweak})")
         if oracle_rate:
             oracle_rate = oracle_rate * tweak
             print(f"Calculated oracle rate: {oracle_rate}, tweak: {tweak}")

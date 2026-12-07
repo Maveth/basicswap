@@ -7,6 +7,8 @@
 import importlib.util
 import os
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 _SCRIPT_PATH = os.path.join(
     os.path.dirname(__file__), "..", "..", "scripts", "createoffers.py"
@@ -68,6 +70,42 @@ class ReconcileStateKeysTest(unittest.TestCase):
 
 
 class OfferBookRateTest(unittest.TestCase):
+    def test_offer_uses_book_price_with_adjustment(self):
+        coins = {
+            name: dict(id=coin_id, name=name, ticker=name, min_amount="0.001",
+                       max_amount="1000000", decimal_places=8)
+            for name, coin_id in (("USDC", 21), ("XBT", 23))
+        }
+        template = dict(id="maker", name="maker", coin_from="USDC", coin_to="XBT",
+                        amount=1, minrate=0.001, ratetweakpercent=2,
+                        min_coin_from_amt=0, address="auto", amount_variable=True)
+        config = dict(offers=[template], fee_reserve_mult=1, min_seconds_between_offers=1,
+                      max_seconds_between_offers=1)
+
+        def api(endpoint, data):
+            if endpoint in ("sentoffers", "sentbids"):
+                return []
+            if endpoint == "offers":
+                return [dict(offer_id="other", auto_accept_type=1, rate="0.008")]
+            if endpoint == "rates":
+                return {"oracle": {"rate_inferred": "0.006"}}
+            self.fail(f"Unexpected API request: {endpoint}")
+
+        for mode in ("all", "true", "only", "minrate"):
+            with (
+                self.subTest(mode=mode),
+                patch.dict(createoffers.coins_map, coins),
+                patch.object(createoffers, "read_json_api", api),
+                patch.object(createoffers, "get_wallet_info", return_value={"balance": 3}),
+                patch.object(createoffers, "get_fee_reserve", return_value=0.01),
+                patch.object(createoffers, "submit", return_value="new") as submit,
+                patch.object(createoffers, "finish_submission"),
+            ):
+                template["adjust_rates_based_on_market"] = mode
+                createoffers.process_offers(SimpleNamespace(debug=False), config, {})
+                submit.assert_called_once()
+                self.assertAlmostEqual(submit.call_args.args[-1]["rate"], 0.00816)
+
     def test_usdc_xbt_match_after_initial_page(self):
         rows = [dict(offer_id=str(i), auto_accept_type=0, rate="0.001") for i in range(25)]
         rows.append(dict(offer_id="later", auto_accept_type=1, rate="0.007"))
