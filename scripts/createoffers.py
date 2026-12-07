@@ -696,8 +696,6 @@ def process_offers(args, config, script_state) -> None:
     if script_state.get("pending_action"):
         print("AMM paused: unresolved submission in worker state")
         return
-    all_owned = {r["offer_id"] for rows in script_state.get("offers", {}).values() for r in rows}
-    all_owned.update(script_state.get("retired_offers", []))
 
     for offer_template in offer_templates:
         if offer_template.get("enabled", True) is False:
@@ -755,13 +753,6 @@ def process_offers(args, config, script_state) -> None:
         created_offers = script_state.get("offers", {})
         prev_template_offers = created_offers.get(offer_template["id"], [])
 
-        unknown_for_pair = any(
-            row["offer_id"] not in all_owned and row["coin_from"] == coin_from_data["name"]
-            and row["coin_to"] == coin_to_data["name"] for row in sent_offers
-        )
-        if unknown_for_pair:
-            print(f"Skipping {offer_template['name']}: same-pair offer has unknown ownership")
-            continue
         pre_sold = prebid_sales(args, script_state, offer_template)
         if pre_sold is None:
             continue
@@ -1435,7 +1426,6 @@ def process_offers(args, config, script_state) -> None:
             )
 
         finish_submission(args, script_state)
-        all_owned.add(offer_id)
         sent_offers.append({"offer_id": offer_id, "amount_from": offer_amount, "coin_from": coin_from_data["name"], "coin_to": coin_to_data["name"]})
 
 
