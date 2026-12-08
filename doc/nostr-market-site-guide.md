@@ -12,7 +12,7 @@ A collector needs public Nostr relay access, persistent storage and read access 
    ["REQ","xbt-fills",{"kinds":[30078],"#t":["basicswap-swap-complete-v2","basicswap-swap-complete-v3"]}]
    ```
 
-2. **Read and validate.** Process stored and live `EVENT` messages. Keep listening after `EOSE` (end of stored events). Omitting `authors` discovers reports from any key. An optional author allowlist is a separate editorial policy. Verify every event as described below.
+2. **Read and validate.** Process stored and live `EVENT` messages. Keep listening after `EOSE` (end of stored events). Omitting `authors` discovers reports from any key. Each v3 fill can use a separate reporting key. An author allowlist can omit those fills. Use the shared fill ID and amount checks for a chart that accepts all reporting keys. Verify every event as described below.
 3. **Reconcile reports and check references.** Either participant can report a trade. Store the signed reports, select one canonical fill and verify its XBT evidence. **Amount matching happens at the consumer.** Nostr has no relay filter for a confirmed amount match.
 4. **Build charts from eligible fills.** Apply the match filter before computing the last price, candles, VWAP, volume or fill count. A later confirmation, replacement report or chain reorganization can change an existing candle.
 
@@ -44,7 +44,7 @@ Example decoded `content` for a v3 fill (illustrative values). The signed envelo
 | `reporter_role` | v3 requires `maker` or `taker`. v2 is maker-only and omits this field. |
 | `xbt_reference` | Optional object with lock transaction ID `txid`, zero-based output index `vout` and spending transaction ID `spend`. Each transaction ID is 64 lowercase hex characters. |
 
-The example records **2 XBT for 0.004 BTC**, or **0.002 BTC per XBT**. Its signature would attest to the participant's report. Without a reference from either agreeing participant, the fill is eligible only for the reported series. To share references for future trades, a participant enables **Include XBT transaction references in future reports** in the reporting settings. This publicly links their Nostr identity to transactions whose addresses can be looked up. [Reporting settings](nostr-market.md)
+The example records **2 XBT for 0.004 BTC**, or **0.002 BTC per XBT**. Its signature would attest to the participant's report. Without a reference from either agreeing participant, the fill is eligible only for the reported series. To share references for future trades, a participant enables **Include XBT transaction IDs in future reports** in the reporting settings. This publicly links their Nostr identity to transactions whose addresses can be looked up. [Reporting settings](nostr-market.md)
 
 ## Verify signatures and count each fill once
 

@@ -66,6 +66,69 @@ class TestMarketReports(unittest.TestCase):
             apply(False)
             self.assertNotIn("market_xbt_reference_from", node.settings)
 
+    def test_private_key_consent_survives_preference_changes(self):
+        from basicswap import config as cfg
+        from basicswap.basicswap import BasicSwap
+
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / cfg.CONFIG_FILENAME
+            config.write_text("{}")
+            node = SimpleNamespace(
+                active_networks=[], settings={}, chain="mainnet", data_dir=directory,
+                log=logging.getLogger(), mxDB=threading.RLock(), getTime=lambda: NOW,
+            )
+            def save(private, enabled=True):
+                BasicSwap.editGeneralSettings(node, {
+                    "report_individual_fills": enabled, "per_swap_reporting_key": private,
+                })
+                return json.loads(config.read_text())["market_per_swap_key_changes"]
+
+            self.assertEqual(save(True), [NOW + 1])
+            self.assertNotIn("market_xbt_reference_from", node.settings)
+            self.assertNotIn("market_taker_from", node.settings)
+            self.assertEqual(save(True), [NOW + 1])
+            node.getTime = lambda: NOW + 30
+            self.assertEqual(save(False), [NOW + 1, NOW + 31])
+            self.assertEqual(save(True), [NOW + 1])
+            self.assertEqual(save(False, enabled=False), [NOW + 1, NOW + 31])
+            self.assertNotIn("market_sided_fill_publish_from", node.settings)
+
+    def test_per_swap_signer_on_publish_and_replay(self):
+        offer = b"o" * 28
+        rows = []
+        for i, (stamp, role) in enumerate([
+            (HOUR - 1, "maker"), (HOUR, "maker"), (HOUR, "maker"),
+            (HOUR, None), (HOUR + 10, "maker"),
+        ]):
+            rows.append((bytes([i]) * 28, market.Fill(stamp, "BTC", 100, 2, "sell"),
+                         role, offer))
+        swap = SimpleNamespace(
+            chain="mainnet", settings={"market_sided_fill_publish_from": HOUR - 2,
+                "market_per_swap_key_changes": [HOUR, HOUR + 10]},
+            active_networks=[{"type": "nostr", "client": self.client}],
+            openDB=lambda: None, closeDB=lambda cursor, commit: None,
+        )
+        with patch.object(self.client, "numConnected", return_value=1), patch.object(
+            market, "participant_fills", return_value=rows
+        ):
+            def publish():
+                self.client.market_cursor = (0, b"")
+                self.client._pending_publishes.clear()
+                market.publish_reports(swap, NOW)
+                return [json.loads(p.event_json)[1]
+                        for p in self.client._pending_publishes.values()]
+
+            events = publish()
+            self.assertEqual([e["id"] for e in events], [e["id"] for e in publish()])
+            for e in events:
+                self.assertTrue(verifyEvent(e))
+                self.assertNotIn("xbt_reference", json.loads(e["content"]))
+                market.report_scope(e, json.loads(e["content"]))
+            authors = [e["pubkey"] for e in events]
+            self.assertEqual(len(set(authors[1:3] + [self.client.pubkey])), 3)
+            for i in (0, 3, 4):
+                self.assertEqual(authors[i], self.client.pubkey)
+
     def test_xbt_reference_uses_correct_chain_and_output(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

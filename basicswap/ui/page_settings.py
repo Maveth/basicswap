@@ -64,6 +64,9 @@ def page_settings(self, url_split, post_string):
                         "report_taker_fills": have_data_entry(
                             form_data, "report_taker_fills"
                         ),
+                        "per_swap_reporting_key": have_data_entry(
+                            form_data, "per_swap_reporting_key"
+                        ),
                         "share_xbt_reference": have_data_entry(
                             form_data, "share_xbt_reference"
                         ),
@@ -650,6 +653,9 @@ def page_settings(self, url_split, post_string):
         "market_reporting_available": swap_client.chain == "mainnet",
         "report_individual_fills": type(publish_from) is int and publish_from > 0,
         "report_taker_fills": bool(swap_client.settings.get("market_taker_from")),
+        "per_swap_reporting_key": bool(
+            len(swap_client.settings.get("market_per_swap_key_changes", [])) % 2
+        ),
         "share_xbt_reference": bool(
             swap_client.settings.get("market_xbt_reference_from")
         ),

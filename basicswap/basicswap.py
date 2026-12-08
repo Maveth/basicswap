@@ -16979,6 +16979,19 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 elif not enabled and "market_sided_fill_publish_from" in settings_copy:
                     del settings_copy["market_sided_fill_publish_from"]
                     settings_changed = True
+                # Keep the signing policy at settlement time stable across replays.
+                changes = settings_copy.get("market_per_swap_key_changes", [])
+                was_private = len(changes) % 2 == 1
+                private = data.get("per_swap_reporting_key", was_private)
+                ensure(type(private) is bool, "Reporting key preference must be boolean")
+                if (enabled and private) != was_private:
+                    boundary = self.getTime() + 1
+                    if changes and boundary <= changes[-1]:
+                        changes = changes[:-1]
+                    else:
+                        changes = [*changes, boundary]
+                    settings_copy["market_per_swap_key_changes"] = changes
+                    settings_changed = True
                 taker = data.get(
                     "report_taker_fills", "market_taker_from" in settings_copy
                 )
