@@ -1,139 +1,111 @@
-# Using completed BasicSwap fills on an XBT market chart
+# Build an XBT price chart from completed BasicSwap swaps
 
-This guide targets the per-fill feed in [PR #5](https://github.com/connorslab/basicswap/pull/5). A read-only service can subscribe to public Nostr relays and maintain its own trade history. Start with a participating maker’s public key, readable relay URLs, and the UTC time they enabled individual reporting. Verify their key through a known channel. A collector needs no wallet or BasicSwap credentials.
+For a public chart such as xbt.live, use **one row per completed fill with a confirmed XBT amount match** for the price, candles and volume. Keep a separate trade list for all valid participant reports. That lets readers see pending or uncorroborated activity without giving it weight in the headline price.
 
-## Subscribe to completions
+A collector needs public Nostr relay access, persistent storage and read access to the **Bitcoin Blake2b (XBT) mainnet** chain. No wallet or signing key is required.
 
-Use the same relays as the participating maker. Filter by kind, completion tag and the public keys you trust. Replace the example author and set `since` to the desired Unix second.
+## Quick start
+
+1. **Subscribe.** Open a WebSocket to a relay used by participating BasicSwap nodes. Paperclip uses `wss://relay.primal.net`, `wss://nos.lol` and `wss://nostr.mom`. Send this Nostr subscription on each connection. For a rolling backfill, add `since` set to the current Unix second minus 604800.
+
+   ```json
+   ["REQ","xbt-fills",{"kinds":[30078],"#t":["basicswap-swap-complete-v2","basicswap-swap-complete-v3"]}]
+   ```
+
+2. **Read and validate.** Process stored and live `EVENT` messages. Keep listening after `EOSE` (end of stored events). Omitting `authors` discovers reports from any key. An optional author allowlist is a separate editorial policy. Verify every event as described below.
+3. **Reconcile reports and check references.** Either participant can report a trade. Store the signed reports, select one canonical fill and verify its XBT evidence. **Amount matching happens at the consumer.** Nostr has no relay filter for a confirmed amount match.
+4. **Build charts from eligible fills.** Apply the match filter before computing the last price, candles, VWAP, volume or fill count. A later confirmation, replacement report or chain reorganization can change an existing candle.
+
+Persist history across restarts. On reconnect, overlap the previous seven days to catch late deliveries. Page busy backfills by time and, if necessary, by author. Overlap the boundary second. Flag incomplete coverage when a relay caps even a one-second query or is unreachable.
+
+## Decode a report
+
+Example decoded `content` for a v3 fill (illustrative values). The signed envelope carries this object as a JSON **string**.
 
 ```json
-["REQ","xbt-fills",{"kinds":[30078],"#t":["basicswap-swap-complete-v2","basicswap-swap-complete-v3"],"authors":["<64-character lowercase hex maker key>"],"since":1799395200}]
+{
+  "fill_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "settled_at": 1800000010,
+  "pair": "XBT-BTC",
+  "xbt_units": 200000000,
+  "quote_units": 400000,
+  "maker_side": "sell",
+  "reporter_role": "taker"
+}
 ```
 
-Process stored and live `EVENT` messages. `EOSE` marks the end of a relay’s initial replay. Keep listening afterward. On reconnect, overlap your stored history by seven days to pick up delayed publications. Relays can limit the number of stored results. For backfill, request smaller time ranges per maker, overlap the boundary second, and flag incomplete coverage if even one second hits a relay’s cap. Persist validated fills for charts longer than the relay or publisher retention window. Record relay errors separately from quiet trading periods.
-
-## Verify each event
-
-Verify the canonical Nostr event ID and Schnorr signature using a Nostr library. Check that the signer is an approved maker for the settlement time. A v3 reporter can be the maker or the taker. Both report the trade direction from the maker's perspective. A signature authenticates the claim. Use a maker trust policy before including reported volume in a headline.
-
-The following is **decoded example content**, suitable as a parsing fixture. Nostr carries it as a JSON string inside the signed envelope.
-
-```json
-{"fill_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","settled_at":1800000010,"pair":"XBT-BTC","xbt_units":200000000,"quote_units":400000,"maker_side":"sell"}
-```
-
-- For v2, require kind `30078` and tags in the form `[["d","basicswap-swap-complete-v2:mainnet:<fill_id>"],["t","basicswap-swap-complete-v2"]]`. Match the 64 lowercase hex digits of the content ID to the coordinate.
-- `settled_at` and `created_at` are the same integer Unix second. This is when that participant recorded completion. The parties may have agreed on the rate earlier. Accept settled events in the current minute or hour. The BasicSwap reader accepts the trailing seven days and rejects future timestamps.
-- `pair` is `XBT-BTC`, `XBT-USDC_ARC`, or `XBT-XMR`. XBT is always the base, including when the maker sold the quote coin. Keep per-pair books. One BTC price and one USDC price have different units.
-- `maker_side` is `buy` when the maker received XBT and `sell` when the maker supplied XBT. Label this explicitly as the maker’s side. Older fills omit the field and have unknown side. Candle colors follow open and close prices independently.
-- `xbt_units` and `quote_units` are positive integers below 2^63, with 8 decimals for XBT, BTC, and BasicSwap USDC on Arc. XMR uses 12 decimals (piconero). Use a lossless JSON integer parser. Divide quote units by XBT units and divide by 10,000 for the XMR pair to get **quote per XBT**. The example is 2 XBT for 0.004 BTC, or 0.002 BTC per XBT. Keep integer amounts and decimal or rational arithmetic through aggregation.
-
-## Check the XBT output when a reference is present
-
-Makers may separately opt in to including an `xbt_reference` object with the
-lock transaction ID (`txid`), zero-based output index (`vout`) and the
-spending transaction ID (`spend`). This applies only to future settlements
-with available transaction records. Link the exact input to the XBT mainnet
-output, check its value against `xbt_units`, require confirmation, and compare
-the spending block time with `settled_at` using a disclosed tolerance. Deduplicate
-by outpoint across reporters, recheck after reorganizations, and keep missing
-or mismatched references out of any chain-matched series. These checks can
-corroborate an XBT amount and time. They cannot establish a successful atomic
-swap, the other leg's value, the parties' independence, or a fair market price.
-
-## Deduplicate before updating volume
-
-For v3 require kind 30078, `reporter_role` of `maker` or `taker`, and three ordered tags. The first two have the v2 layout with the v3 topic substituted in both places. The third is `["proof","<128 hex digits>"]`. Verify this BIP340 signature with the 32-byte x-only public key in `fill_id`. Its message is the NIP-01 event ID calculated with only the first two tags, the original author and the exact signed content string. Also verify the normal Nostr signature over all three tags. This proves knowledge of a key derived from the trade identifiers. Anyone who learns both identifiers can derive that key. Neither signature proves settlement.
-
-Keep signed reports per topic, author and fill ID. Apply the NIP-01 replacement rule within that coordinate. For charts, take **one row per v3 fill ID across all authors and relays**. Prefer the maker's settlement time when both report, then sort tied reporters by public key. A taker-only row counts immediately. Recompute the old and new candle if a maker's report arrives later. Only carry a chain check across reports when their pair, amounts and maker side match. Keep conflicting economics available for investigation. A repeat of the same checked outpoint on a different fill cannot substantiate both fills.
-
-For v2 use **(maker public key, fill ID)**. Distinct fills can have identical timestamps, pairs, prices and amounts. One maker can fill the same offer several times. Each fill gets its own identifier, derived locally from the maker’s key and the private bid identifier. The default report omits transaction IDs. The optional reference identifies both XBT transactions and lets readers look up their addresses.
-
-One possible SQLite schema and upsert for **already verified** events follows. Supply `author` from the verified envelope. Key rotations should have explicit, non-overlapping effective settlement times for the old and new author. With a different signing key, the same fill can acquire a different identifier.
-
-```sql
--- Legacy v2 per-author storage example
-CREATE TABLE fills (
-    author TEXT NOT NULL, fill_id TEXT NOT NULL, event_id TEXT NOT NULL,
-    settled_at INTEGER NOT NULL, pair TEXT NOT NULL,
-    xbt_units INTEGER NOT NULL CHECK (xbt_units > 0),
-    quote_units INTEGER NOT NULL CHECK (quote_units > 0),
-    maker_side TEXT CHECK (maker_side IN ('buy', 'sell')),
-    PRIMARY KEY (author, fill_id)
-);
-CREATE INDEX fills_pair_time ON fills(pair, settled_at);
-
-INSERT INTO fills VALUES
-    (:author, :fill_id, :event_id, :settled_at, :pair, :xbt_units, :quote_units, :maker_side)
-ON CONFLICT(author, fill_id) DO UPDATE SET
-    event_id = excluded.event_id, settled_at = excluded.settled_at,
-    pair = excluded.pair, xbt_units = excluded.xbt_units, quote_units = excluded.quote_units,
-    maker_side = excluded.maker_side
-WHERE excluded.settled_at > fills.settled_at OR
-      (excluded.settled_at = fills.settled_at AND excluded.event_id < fills.event_id);
-```
-
-Ordinary retries are no-ops. If a maker signs conflicting payloads for one coordinate, log the conflict. BasicSwap follows the addressable-event rule above. Rebuild the old and new affected buckets from canonical rows if the winning payload changes. A site can also quarantine a maker pending review. Keep legacy hourly v1 data in a separate series or assign a non-overlapping cutover. Adding v1 totals to v2 fills over the same period can count a trade twice.
-
-## Last settled price and OHLCV candles
-
-For each pair, order unique fills by `(settled_at, author, fill_id)`. The tie-break is deterministic across collectors. Within one second, the true sequence is unknown. The final row gives the **last settled price**. Display its time and pair. A late arrival can change an older candle without becoming the latest price.
-
-Choose any interval in seconds, for example 60, 300 or 3600. Assign each fill to the UTC half-open interval starting at `settled_at // interval * interval`. An event exactly at the ending boundary belongs in the next candle. For rows sorted as above:
-
-| Field | Calculation |
+| Field | Meaning |
 | --- | --- |
-| Open / close | First / last normalized quote-per-XBT price |
-| High / low | Maximum / minimum of the individual fill prices |
-| Base volume | Sum of XBT units divided by 100,000,000 |
-| Quote volume | Sum of quote units divided by the quote asset’s scale |
-| Fill count | Number of unique rows |
-| VWAP | Total quote coins divided by total XBT |
+| `settled_at` | Participant's completion time in Unix seconds UTC. Must equal the envelope's `created_at`. The rate may have been agreed earlier. |
+| `fill_id` | 64 lowercase hex characters. Both v3 participants derive the same ID for one fill. |
+| `pair` | `XBT-BTC`, `XBT-USDC_ARC` or `XBT-XMR`. XBT is always the base asset. |
+| `xbt_units`, `quote_units` | Positive integers below 2⁶³. Divide XBT, BTC and BasicSwap USDC (Arc) amounts by 10⁸. Divide XMR by 10¹². Use lossless integer parsing and decimal or rational arithmetic. |
+| `maker_side` | `sell` if the maker supplied XBT, `buy` if the maker received it. Older v2 records can omit this field. |
+| `reporter_role` | v3 requires `maker` or `taker`. v2 is maker-only and omits this field. |
+| `xbt_reference` | Optional object with lock transaction ID `txid`, zero-based output index `vout` and spending transaction ID `spend`. Each transaction ID is 64 lowercase hex characters. |
 
-For example, suppose the example fill above is followed 20 seconds later by 1 XBT for 0.003 BTC. In that minute the open and low are **0.002 BTC/XBT**, and the close, high and last settled price are **0.003 BTC/XBT**. Volume is **3 XBT**, turnover is **0.007 BTC**, count is **2** and VWAP is **0.00233333 BTC/XBT** rounded for display. Receiving both events again from a second relay leaves every value the same.
+The example records **2 XBT for 0.004 BTC**, or **0.002 BTC per XBT**. Its signature would attest to the participant's report. Without a reference from either agreeing participant, the fill is eligible only for the reported series. To share references for future trades, a participant enables **Include XBT transaction references in future reports** in the reporting settings. This publicly links their Nostr identity to transactions whose addresses can be looked up. [Reporting settings](nostr-market.md)
 
-Update the current candle as fills arrive and mark it provisional. Recompute closed candles on late delivery and backfill. An empty interval has no observed trade price. If a UI carries forward a prior close, label it as carried forward and leave its reported trade count and volume at zero. A gap in relay coverage can also explain missing fills.
+## Verify signatures and count each fill once
 
-This Python example reads canonical SQLite rows for one pair and any whole-second interval. Supply aligned Unix-second bounds to request complete buckets. The result uses exact fractions so a chart API can round only when serializing.
+- Verify the canonical Nostr event ID and Schnorr signature. Require kind `30078`, the expected mainnet coordinate and valid field types. The BasicSwap reader accepts settlements within the trailing seven days and rejects future timestamps.
+- **v2:** Require exactly `[["d","basicswap-swap-complete-v2:mainnet:<fill_id>"],["t","basicswap-swap-complete-v2"]]`. The chart key is **(author, fill_id)**.
+- **v3:** Use the same two tags with `v3` in both strings, followed by `["proof","<128 hex digits>"]`. Verify this BIP340 signature with the x-only public key in `fill_id`. Its message is the NIP-01 event digest computed with **only the first two tags**, the original author, timestamp, kind and exact signed content string. Verify the outer event signature with **all three tags**. The proof establishes knowledge of a key derived from the offer and bid identifiers. The chart key is **fill_id across authors and relays**. [Publisher implementation](../basicswap/network/nostr/market.py)
+- Store reports by topic, author and fill ID. Within that coordinate, keep the newest `created_at`, breaking ties by the lowest event ID. For a v3 fill, prefer the maker's settlement time, breaking reporter ties by public key. A taker can supply the only report. Carry a match from either participant only when the canonical pair, both amounts and maker side agree. Record disagreements for inspection.
+- Relay replays and agreeing maker/taker reports add zero extra volume. Distinct fills may have identical amounts and times. Keep historical v1 hourly totals separate from per-fill events during overlapping periods. [Nostr event rules](https://github.com/nostr-protocol/nips/blob/master/01.md)
+
+## Filter for confirmed XBT amount matches
+
+**Why use this for pricing?** Anyone can sign a report claiming a large fill. Checking the XBT amount against a confirmed spend makes invented or mistyped XBT volume harder to pass off as real. The trade-off is coverage. Participants can keep references private, and valid spends take time to confirm. Publish the matched and reported counts side by side so readers can see that difference.
+
+For each signed reference, fetch `GET /api/tx/<spend>` from an XBT Esplora-compatible source such as `https://mempool.guide`, or read the equivalent data from your own XBT node. Use integer satoshis. The following predicate takes a validated report and the fetched spend JSON. It tests one reference; then apply the reuse and freshness rules below.
 
 ```python
-from fractions import Fraction
-from itertools import groupby
-
-
-def candles(db, pair, start, end, interval=60):
-    if interval <= 0 or start % interval or end % interval:
-        raise ValueError("Choose a positive interval and aligned bounds")
-    rows = db.execute(
-        """SELECT settled_at, xbt_units, quote_units FROM fills
-           WHERE pair=? AND settled_at>=? AND settled_at<?
-           ORDER BY settled_at, author, fill_id""",
-        (pair, start, end),
-    )
-    for bucket, trades in groupby(rows, key=lambda row: row[0] // interval * interval):
-        entries = list(trades)
-        factor = 10_000 if pair == "XBT-XMR" else 1
-        prices = [Fraction(quote, base * factor) for _, base, quote in entries]
-        base_units = sum(base for _, base, _ in entries)
-        quote_units = sum(quote for _, _, quote in entries)
-        yield dict(start=bucket, open=prices[0], high=max(prices), low=min(prices),
-                   close=prices[-1], count=len(prices), xbt_units=base_units,
-                   quote_units=quote_units, vwap=Fraction(quote_units, base_units * factor))
+def confirmed_xbt_amount_match(fill, spend):
+    ref = fill.get("xbt_reference")
+    if not ref or not spend or spend.get("txid") != ref["spend"]:
+        return False
+    inputs = [i for i in spend.get("vin", [])
+              if (i.get("txid"), i.get("vout")) == (ref["txid"], ref["vout"])]
+    if len(inputs) != 1 or (inputs[0].get("prevout") or {}).get("value") != fill["xbt_units"]:
+        return False
+    status = spend.get("status") or {}
+    block_time = status.get("block_time")
+    return (status.get("confirmed") is True and type(block_time) is int
+            and fill["settled_at"] - 86400 <= block_time <= fill["settled_at"] + 7200)
 ```
 
-## Combining venue data on xbt.live
+The measured value is the **lock output consumed by the spend**. If your node omits input prevouts, fetch the lock transaction and read the referenced output. Compare its full value before fees. Paperclip accepts a spending block timestamp from **24 hours before through 2 hours after** the reported settlement, inclusive.
 
-Keep the per-pair last settled price and candles available alongside any composite. For a USD execution series, convert each fill’s quote turnover at a timestamped BTC/USD, USDC/USD, or XMR/USD rate at or before the settlement time. Compute USD OHLC from those individual converted prices. For VWAP, divide summed converted turnover by summed eligible XBT volume. Show missing FX coverage separately. BasicSwap accepts FX observations up to 24 hours old.
+| Evidence | Include in matched chart? |
+| --- | --- |
+| Exact outpoint and amount, confirmed spend within the window, fresh check, unique use | Yes. Count the canonical fill once. |
+| Confirmed lock, but spend unconfirmed or missing | Pending. Retry after confirmation. |
+| No reference, unavailable chain data or stale check | Exclude until evidence is available. |
+| Wrong output, wrong amount or spending block outside the window | Exclude. Preserve the reason. |
+| Same checked outpoint claimed by different canonical fills | Exclude competing matches across pairs and authors. |
 
-For comparison with the draft BasicSwap chart, join completed UTC hours to the [NonKYC XBT/USDT candle](https://api.nonkyc.io/api/v2/market/candles?symbol=XBT%2FUSDT&resolution=60&countBack=170&firstDataRequest=1) by interval. NonKYC supplies a start time in milliseconds, an XBT base volume and a USDT close. BasicSwap plots the composite at the **end** of the hour and treats USDT as a USD proxy.
+Recheck evidence so a reorganization or conflict can remove a prior match. Paperclip rechecks matches after 15 minutes, retries other results after two minutes and expires checks older than an hour. Rebuild affected candles when eligibility changes.
 
-```text
-swap weight = reported swap XBT volume / (reported swap XBT volume + exchange XBT volume)
-composite   = swap USD VWAP × swap weight + exchange close × (1 − swap weight)
+**What the check establishes:** an XBT output of the reported size was spent near settlement. A refund, unrelated payment or self-trade can still satisfy it. The quote amount remains participant-reported. Label the series **XBT amount matched**; a match alone cannot establish the execution price or prove both swap legs settled.
+
+## Make candles and a USD composite
+
+1. Select canonical fills for the pair and evidence policy. For each fill, calculate `price = (quote_units / quote_scale) / (xbt_units / 100000000)`. Order by `(settled_at, author, fill_id)`. The final fill gives the last settled price.
+2. Bucket UTC seconds with `start = settled_at // interval * interval`. For each bucket, take first, maximum, minimum and last fill price for OHLC. Sum both amounts for volumes. **VWAP = total quote coins / total XBT**. Count unique fills. Empty intervals have zero observed volume and no observed price.
+3. For an **xbt.live USD series**, first convert each eligible fill's quote amount to USD at a timestamped BTC/USD, USDC/USD or XMR/USD rate available at or before settlement. Compute OHLC from those converted fill prices. Divide total USD turnover by total eligible XBT for VWAP. Omit fills missing a suitable FX rate from USD stats and track their count. They still have a native pair price.
+4. Combine venues using each venue's XBT volume over the **same interval**. For example, 2 matched XBT at a $120 VWAP and 8 exchange XBT at a $100 VWAP give a $104 composite VWAP. An exchange close used in place of exchange VWAP gives an approximation. Avoid counting BasicSwap twice if an input price already includes its volume.
+
+**Worked candle.** Two matched fills in the same minute sell 2 XBT for 0.004 BTC, then 1 XBT for 0.003 BTC. Open/low = 0.002, close/high = 0.003 BTC per XBT. Volume = 3 XBT, count = 2 and VWAP = 0.007 / 3 ≈ 0.00233333 BTC per XBT. A second signature for the first fill or a third fill awaiting confirmation leaves the matched candle unchanged. When the third fill qualifies, rebuild its original settlement minute.
+
+## Check an integration
+
+For operators with a **Paperclip-compatible tracker**, this request selects hourly USD candles from matched fills across all three pairs. Set `TRACKER_URL` to your collector's HTTP base URL. This endpoint belongs to the tracker; independent Nostr consumers implement the same filter locally.
+
+```sh
+curl -fsS "$TRACKER_URL/api/market?pair=XBT-USD&step=3600&matched=1"
 ```
 
-For 2 XBT of eligible swaps at $120 and 8 XBT of exchange volume with a $100 close, the composite is **$104**. This combines a swap VWAP and an exchange close. It cannot reconstruct a combined OHLC candle. A valid zero-volume exchange candle gives eligible swaps full weight. If the exchange candle is missing, BasicSwap keeps the XBT.live reference alone. Independently sourced venues should each enter the composite once. If xbt.live already includes BasicSwap volume in its headline, use the underlying venue inputs when recomputing a blend.
+Use `candles`, `recent`, `volume24` (XBT satoshis) and `count24` for the filtered chart. `reported_recent` is the **unfiltered** trade list and can include unmatched or unpriced fills. Use `pair=XBT-BTC`, `XBT-USDC_ARC` or `XBT-XMR` for native prices. The USD response also includes `unpriced24` for eligible fills missing FX coverage.
 
-Before promoting a site feed, replay the example twice, add two identical-looking fills with distinct IDs, test an interval boundary and reverse arrival order, and restart the collector. Check invalid signatures, disabled or rotated makers, conflicting coordinates, stale FX and an unavailable relay. Expose the last settlement time, source volumes, fill count, conversion source and data coverage so readers can judge what moved the chart.
-
-The [maker guide](nostr-market.md) covers opt-in. The wire protocol follows [NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md) and [NIP-78](https://github.com/nostr-protocol/nips/blob/master/78.md).
+Before publishing, replay one report from two relays, add its counterparty's report, and verify count and volume stay the same. Feed an unconfirmed spend, confirm it, then simulate a reorg: its candle should gain one fill and then lose it. Check wrong amounts, reused outputs, conflicting terms, missing FX and late arrivals across a bucket boundary. Expose the last settlement time, matched volume, fill count and FX coverage alongside the price.
