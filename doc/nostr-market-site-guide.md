@@ -1,12 +1,12 @@
 # Build an XBT price chart from completed BasicSwap swaps
 
-For a public chart such as xbt.live, use **one row per completed fill with a confirmed XBT amount match** for the price, candles and volume. Keep a separate trade list for all valid participant reports. That lets readers see pending or uncorroborated activity without giving it weight in the headline price.
+For a public price chart, use **one row per completed fill with a confirmed XBT amount match** for the price, candles and volume. Keep a separate trade list for all valid participant reports. That lets readers see pending or uncorroborated activity without giving it weight in the headline price.
 
 A collector needs public Nostr relay access, persistent storage and read access to the **Bitcoin Blake2b (XBT) mainnet** chain. No wallet or signing key is required.
 
 ## Quick start
 
-1. **Subscribe.** Open a WebSocket to a relay used by participating BasicSwap nodes. Paperclip uses `wss://relay.primal.net`, `wss://nos.lol` and `wss://nostr.mom`. Send this Nostr subscription on each connection. For a rolling backfill, add `since` set to the current Unix second minus 604800.
+1. **Subscribe.** Open a WebSocket to a relay used by participating BasicSwap nodes. Examples include `wss://relay.primal.net`, `wss://nos.lol` and `wss://nostr.mom`. Send this Nostr subscription on each connection. For a rolling backfill, add `since` set to the current Unix second minus 604800.
 
    ```json
    ["REQ","xbt-fills",{"kinds":[30078],"#t":["basicswap-swap-complete-v2","basicswap-swap-complete-v3"]}]
@@ -75,7 +75,7 @@ def confirmed_xbt_amount_match(fill, spend):
             and fill["settled_at"] - 86400 <= block_time <= fill["settled_at"] + 7200)
 ```
 
-The measured value is the **lock output consumed by the spend**. If your node omits input prevouts, fetch the lock transaction and read the referenced output. Compare its full value before fees. Paperclip accepts a spending block timestamp from **24 hours before through 2 hours after** the reported settlement, inclusive.
+The measured value is the **lock output consumed by the spend**. If your node omits input prevouts, fetch the lock transaction and read the referenced output. Compare its full value before fees. The example accepts a spending block timestamp from **24 hours before through 2 hours after** the reported settlement, inclusive.
 
 | Evidence | Include in matched chart? |
 | --- | --- |
@@ -85,7 +85,7 @@ The measured value is the **lock output consumed by the spend**. If your node om
 | Wrong output, wrong amount or spending block outside the window | Exclude. Preserve the reason. |
 | Same checked outpoint claimed by different canonical fills | Exclude competing matches across pairs and authors. |
 
-Recheck evidence so a reorganization or conflict can remove a prior match. Paperclip rechecks matches after 15 minutes, retries other results after two minutes and expires checks older than an hour. Rebuild affected candles when eligibility changes.
+Recheck evidence so a reorganization or conflict can remove a prior match. For example, recheck matches after 15 minutes, retry pending checks after two minutes and expire checks older than an hour. Rebuild affected candles when eligibility changes.
 
 **What the check establishes:** an XBT output of the reported size was spent near settlement. A refund, unrelated payment or self-trade can still satisfy it. The quote amount remains participant-reported. Label the series **XBT amount matched**; a match alone cannot establish the execution price or prove both swap legs settled.
 
@@ -93,14 +93,14 @@ Recheck evidence so a reorganization or conflict can remove a prior match. Paper
 
 1. Select canonical fills for the pair and evidence policy. For each fill, calculate `price = (quote_units / quote_scale) / (xbt_units / 100000000)`. Order by `(settled_at, author, fill_id)`. The final fill gives the last settled price.
 2. Bucket UTC seconds with `start = settled_at // interval * interval`. For each bucket, take first, maximum, minimum and last fill price for OHLC. Sum both amounts for volumes. **VWAP = total quote coins / total XBT**. Count unique fills. Empty intervals have zero observed volume and no observed price.
-3. For an **xbt.live USD series**, first convert each eligible fill's quote amount to USD at a timestamped BTC/USD, USDC/USD or XMR/USD rate available at or before settlement. Compute OHLC from those converted fill prices. Divide total USD turnover by total eligible XBT for VWAP. Omit fills missing a suitable FX rate from USD stats and track their count. They still have a native pair price.
+3. For a **USD price series**, first convert each eligible fill's quote amount to USD at a timestamped BTC/USD, USDC/USD or XMR/USD rate available at or before settlement. Compute OHLC from those converted fill prices. Divide total USD turnover by total eligible XBT for VWAP. Omit fills missing a suitable FX rate from USD stats and track their count. They still have a native pair price.
 4. Combine venues using each venue's XBT volume over the **same interval**. For example, 2 matched XBT at a $120 VWAP and 8 exchange XBT at a $100 VWAP give a $104 composite VWAP. An exchange close used in place of exchange VWAP gives an approximation. Avoid counting BasicSwap twice if an input price already includes its volume.
 
 **Worked candle.** Two matched fills in the same minute sell 2 XBT for 0.004 BTC, then 1 XBT for 0.003 BTC. Open/low = 0.002, close/high = 0.003 BTC per XBT. Volume = 3 XBT, count = 2 and VWAP = 0.007 / 3 ≈ 0.00233333 BTC per XBT. A second signature for the first fill or a third fill awaiting confirmation leaves the matched candle unchanged. When the third fill qualifies, rebuild its original settlement minute.
 
-## How xbt.live can read directly from Nostr
+## Read directly from Nostr
 
-xbt.live can run this entirely on its own infrastructure. The two inputs are signed fill reports from public Nostr relays and transaction data from an XBT mainnet node or explorer. Access to Paperclip’s tracker is optional.
+Run the collector on your own infrastructure. Subscribe to public Nostr relays for signed fill reports and use an XBT mainnet node or explorer to verify the referenced amounts. These two sources are sufficient to build native pair charts. For USD charts, also supply historical conversion rates.
 
 1. **Collect the reports.** Send the [WebSocket subscription](#quick-start) to the public relays. It returns both completion topics, including reports from previously unseen keys. [Verify the signatures and deduplicate](#verify-signatures-and-count-each-fill-once) so a maker and taker reporting the same v3 fill count once.
 2. **Check the XBT amount locally.** When a report contains `xbt_reference`, fetch the spending transaction from your XBT source. For example, substitute the value of `xbt_reference.spend` in `https://mempool.guide/api/tx/<spend>`. Apply the [amount-match check](#filter-for-confirmed-xbt-amount-matches) to confirm that it spent the referenced lock output, that the output contained exactly `xbt_units` satoshis, and that the spend confirmed within the settlement window.
