@@ -9,6 +9,7 @@ import traceback
 
 from .util import (
     get_data_entry,
+    get_data_entry_or,
     have_data_entry,
     checkAddressesOwned,
 )
@@ -281,6 +282,7 @@ def page_wallet(self, url_split, post_string):
     page_data = {}
     messages = []
     err_messages = []
+    recovery = {}
     show_utxo_groups: bool = False
     withdrawal_successful: bool = False
     force_refresh: bool = False
@@ -307,7 +309,36 @@ def page_wallet(self, url_split, post_string):
 
         estimate_fee: bool = have_data_entry(form_data, "estfee_" + cid)
         withdraw: bool = have_data_entry(form_data, "withdraw_" + cid)
-        if have_data_entry(form_data, "newaddr_" + cid):
+        if have_data_entry(form_data, "recovery_action"):
+            from basicswap.interface.xbt.recovery import find_deposits, recover_deposit
+
+            try:
+                action = get_data_entry(form_data, "recovery_action")
+                ensure(action in ("find", "preview", "recover"), "Unknown recovery action")
+                if action == "find":
+                    recovery["address"] = get_data_entry_or(form_data, "recovery_address", "").strip()
+                    recovery["matches"] = find_deposits(swap_client, coin_id, recovery["address"])
+                else:
+                    if action == "preview" and have_data_entry(form_data, "recovery_txid"):
+                        txid = get_data_entry(form_data, "recovery_txid").strip()
+                        index = get_data_entry_or(form_data, "recovery_vout", "").strip()
+                        outpoint = f"{txid}:{index}"
+                    else:
+                        outpoint = get_data_entry(form_data, "recovery_outpoint")
+                    recovery["outpoint"] = outpoint
+                    confirm = get_data_entry(form_data, "recovery_id") if action == "recover" else None
+                    result = recover_deposit(
+                        swap_client, coin_id, outpoint, confirm=confirm,
+                        destination=get_data_entry(form_data, "recovery_destination") if confirm else None,
+                    )
+                    if action == "preview":
+                        recovery["preview"] = result
+                    else:
+                        recovery["broadcast"] = result
+                        force_refresh = True
+            except Exception as ex:
+                recovery["error"] = str(ex)
+        elif have_data_entry(form_data, "newaddr_" + cid):
             swap_client.cacheNewAddressForCoin(coin_id)
         elif have_data_entry(form_data, "forcerefresh"):
             force_refresh = True
@@ -650,6 +681,9 @@ def page_wallet(self, url_split, post_string):
         except Exception as e:
             swap_client.log.warning(f"Failed to fetch transactions for {ticker}: {e}")
 
+    if recovery.get("error") and (not wallet_data.get("havedata") or wallet_data.get("error")):
+        err_messages.append(recovery["error"])
+
     template = server.env.get_template("wallet.html")
     return self.render_template(
         template,
@@ -667,6 +701,9 @@ def page_wallet(self, url_split, post_string):
             "tx_limit": tx_filters.get("limit", 30),
             "is_electrum_mode": is_electrum_mode,
             "legacy_funds_info": legacy_funds_info,
+            "recovery_enabled": coin_id in (Coins.BTC, Coins.XBT),
+            "recovery_peer": "XBT" if coin_id == Coins.BTC else "BTC",
+            "recovery": recovery,
             "use_tor": getattr(swap_client, "use_tor_proxy", False),
         },
     )

@@ -1,0 +1,85 @@
+{% set field = "block w-full p-2 rounded-md border border-gray-300 dark:border-gray-400 bg-gray-50 dark:bg-gray-600 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-400" %}
+{% set primary = "px-4 py-2 bg-blue-700 text-white rounded-md" %}
+<section class="px-6 py-3">
+  <details id="deposit-recovery" class="lg:container mx-auto p-6 text-gray-900 dark:text-gray-100 bg-white dark:bg-gray-500 border border-gray-200 dark:border-gray-400 rounded-xl" {% if recovery %}open{% endif %}>
+    <summary class="cursor-pointer font-semibold text-lg text-gray-900 dark:text-white">Recover a deposit sent to the wrong wallet</summary>
+    <div id="recovery-start" class="space-y-3 mt-3">
+      {% if recovery.broadcast %}
+        <p role="status">Recovery sent. Your {{ w.ticker }} wallet will show the deposit after confirmation.</p>
+        <p class="text-sm break-all">Transaction ID &middot; {{ recovery.broadcast }}</p>
+      {% elif recovery.preview %}
+        <h3 class="font-semibold">Review your {{ w.ticker }} recovery</h3>
+        <dl class="space-y-2">
+          <div><dt>Deposit</dt><dd>{{ recovery.preview.amount }} {{ w.ticker }}</dd></div>
+          <div><dt>Network fee</dt><dd>{{ recovery.preview.fee }} {{ w.ticker }}</dd></div>
+          <div><dt>Your wallet receives</dt><dd class="font-semibold">{{ recovery.preview.net }} {{ w.ticker }}</dd></div>
+          <div><dt>Your receiving address</dt><dd class="break-all font-mono">{{ recovery.preview.destination }}</dd></div>
+        </dl>
+        <details><summary class="cursor-pointer underline">View original transaction output</summary><p class="break-all font-mono text-sm">{{ recovery.preview.outpoint }}</p></details>
+        <form method="post" action="#deposit-recovery">
+          <input type="hidden" name="formid" value="{{ form_id }}">
+          <input type="hidden" name="recovery_outpoint" value="{{ recovery.preview.outpoint }}">
+          <input type="hidden" name="recovery_destination" value="{{ recovery.preview.destination }}">
+          <input type="hidden" name="recovery_id" value="{{ recovery.preview.id }}">
+          <button class="{{ primary }}" name="recovery_action" value="recover">Confirm and send to my {{ w.ticker }} wallet</button>
+          <a class="ml-3 underline" href="/wallet/{{ w.ticker }}#recovery-start">Cancel</a>
+        </form>
+      {% else %}
+        <p>Use this if you sent {{ w.ticker }} to a deposit address for {{ recovery_peer }} from this BasicSwap installation.
+          <a class="underline" href="/wallet/{{ recovery_peer }}#recovery-start">Sent {{ recovery_peer }} instead?</a>
+        </p>
+        <p class="text-sm">If the deposit exists on both chains, recover the XBT first and wait for it to confirm.</p>
+        {% if recovery.error %}<p role="alert" class="font-semibold">{{ recovery.error }}</p>{% endif %}
+        {% if w.is_electrum_mode %}
+          <form method="post" action="#deposit-recovery" class="space-y-2">
+            <input type="hidden" name="formid" value="{{ form_id }}">
+            <button class="{{ primary }}" name="recovery_action" value="find">Check my current {{ recovery_peer }} address</button>
+            <p class="text-sm">Checks one address with your {{ w.ticker }} Electrum server. You review the fee before sending.</p>
+          </form>
+          {% if recovery.matches is defined %}
+            {% if recovery.matches %}
+              <h3 class="font-semibold">Choose a deposit to review</h3>
+              <ul class="space-y-3">
+                {% for candidate in recovery.matches %}
+                  <li>
+                    <form method="post" action="#deposit-recovery" class="space-y-1">
+                      <input type="hidden" name="formid" value="{{ form_id }}">
+                      <input type="hidden" name="recovery_outpoint" value="{{ candidate.outpoint }}">
+                      <button class="font-semibold underline" name="recovery_action" value="preview">Review {{ candidate.amount }} {{ w.ticker }}</button>
+                      <p class="break-all text-sm">Transaction output &middot; {{ candidate.outpoint }}</p>
+                    </form>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p role="status">No confirmed deposits available at this address. If you just sent it, wait for one confirmation. If you used an older address, check it below.</p>
+            {% endif %}
+          {% endif %}
+          <details {% if recovery.address %}open{% endif %}>
+            <summary class="cursor-pointer underline">Check a different {{ recovery_peer }} address</summary>
+            <form method="post" action="#deposit-recovery" autocomplete="off" class="space-y-2 mt-2">
+              <input type="hidden" name="formid" value="{{ form_id }}">
+              <label class="block" for="recovery_address">Address you sent the deposit to</label>
+              <input id="recovery_address" name="recovery_address" value="{{ recovery.address }}" maxlength="90" required spellcheck="false" class="{{ field }}">
+              <button class="{{ primary }}" name="recovery_action" value="find">Check this address</button>
+            </form>
+          </details>
+        {% endif %}
+        <details {% if not w.is_electrum_mode or recovery.outpoint %}open{% endif %}>
+          <summary class="cursor-pointer underline">Use transaction details</summary>
+          <form method="post" action="#deposit-recovery" autocomplete="off" class="space-y-2 mt-2">
+            <input type="hidden" name="formid" value="{{ form_id }}">
+            <p class="text-sm">Open the payment in your sending wallet or block explorer. Find the output that paid the address you used.</p>
+            {% set parts = recovery.outpoint.split(':', 1) if recovery.outpoint else [] %}
+            <label class="block" for="recovery_txid">Transaction ID</label>
+            <input id="recovery_txid" name="recovery_txid" value="{{ parts[0] if parts else '' }}" required maxlength="64" pattern="[0-9a-fA-F]{64}" title="Enter the 64 hexadecimal characters of the transaction ID" spellcheck="false" class="{{ field }}">
+            <label class="block" for="recovery_vout">Output number (vout)</label>
+            <input id="recovery_vout" name="recovery_vout" value="{{ parts[1] if parts|length > 1 else '' }}" required type="number" min="0" max="4294967294" step="1" inputmode="numeric" class="{{ field }}">
+            <p class="text-sm">The first output is 0. Use the number beside your deposit.</p>
+            <button class="{{ primary }}" name="recovery_action" value="preview">Review deposit</button>
+          </form>
+        </details>
+      {% endif %}
+    </div>
+  </details>
+</section>

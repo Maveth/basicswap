@@ -24,7 +24,16 @@ def fresh(timestamp_ms, oldest):
 
 def market_quote(read_url, source, oldest):
     if source == XBT_LIVE:
-        data = json.loads(read_url("https://xbt.live/api/snapshot", timeout=5))
+        data = json.loads(
+            read_url(
+                "https://xbt.live/api/snapshot",
+                timeout=5,
+                headers={
+                    "User-Agent": "BasicSwap/0.19.5",
+                    "Accept": "application/json",
+                },
+            )
+        )
         if (
             not fresh(data["updated"], oldest)
             or data["priceSource"] != "NonKYC XBT/USDT"
