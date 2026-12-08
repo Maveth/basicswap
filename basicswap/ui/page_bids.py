@@ -61,6 +61,12 @@ def page_bid(self, url_split, post_string):
                 messages.append("Bid abandoned")
             except Exception as ex:
                 err_messages.append("Abandon failed " + str(ex))
+        elif b"resend_lock_release" in form_data:
+            try:
+                swap_client.resendLockRelease(bid_id)
+                messages.append("Lock release queued for delivery over Nostr.")
+            except Exception as ex:
+                err_messages.append(str(ex))
         elif b"accept_bid" in form_data:
             try:
                 swap_client.acceptBid(bid_id)
@@ -132,6 +138,8 @@ def page_bid(self, url_split, post_string):
     if len(data["addr_from_label"]) > 0:
         data["addr_from_label"] = "(" + data["addr_from_label"] + ")"
     data["can_accept_bid"] = True if canAcceptBidState(bid.state) else False
+
+    data["can_resend_release"] = swap_client.canResendLockRelease(bid, offer, xmr_swap)
 
     if swap_client.debug_ui:
         data["bid_actions"] = [

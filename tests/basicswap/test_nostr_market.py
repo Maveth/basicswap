@@ -157,6 +157,75 @@ class TestMarketReports(unittest.TestCase):
             self.client.getSubscriptionFilters()[1]["authors"], [self.client.pubkey]
         )
 
+    def test_shared_fill_from_either_participant(self):
+        taker = NostrClient([], bytes([2]) * 32, logging.getLogger())
+        reports = market.MarketReports([self.client.pubkey, taker.pubkey])
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript(
+            """
+            CREATE TABLE offers(offer_id,was_sent,coin_from,coin_to,bid_reversed,protocol_version);
+            CREATE TABLE bids(offer_id,was_received,was_sent,state,state_time,amount,amount_to,bid_id);
+        """
+        )
+        offer_id, bid_id = b"o" * 28, b"b" * 28
+        db.execute(
+            "INSERT INTO offers VALUES(?,1,23,2,0,?)",
+            (offer_id, market.PARTICIPANT_OFFER_VERSION),
+        )
+        db.execute(
+            "INSERT INTO bids VALUES(?,1,0,?,?,?,?,?)",
+            (offer_id, int(BidStates.SWAP_COMPLETED), HOUR, 100000000, 250000, bid_id),
+        )
+
+        def events(client, since=None):
+            return [
+                signEvent(
+                    client.privkey,
+                    market.make_report(
+                        client.privkey, bid, fill, role=role, offer_id=offer
+                    ),
+                )
+                for bid, fill, role, offer in market.participant_fills(
+                    db.cursor(), HOUR, NOW, (0, b""), since
+                )
+            ]
+
+        (maker_event,) = events(self.client)
+        db.execute("UPDATE offers SET was_sent=0")
+        db.execute(
+            "UPDATE bids SET was_received=0, was_sent=1, state_time=state_time+10"
+        )
+        self.assertEqual(events(taker), [])
+        self.assertEqual(events(taker, HOUR + 11), [])
+        (taker_event,) = events(taker, HOUR)
+        self.assertNotEqual(taker_event["id"], maker_event["id"])
+        self.assertEqual(taker_event["tags"][0], maker_event["tags"][0])
+        for event in (taker_event, taker_event, maker_event, taker_event):
+            reports.accept(event, verifyEvent, NOW)
+            self.assertEqual(len(reports.snapshot(NOW)), 1)
+        _, fill = next(iter(reports.snapshot(NOW).values()))
+        self.assertEqual(fill, market.Fill(HOUR, "BTC", 100000000, 250000, "sell"))
+        other = signEvent(
+            taker.privkey,
+            market.make_report(
+                taker.privkey, b"2" * 28, fill, role="taker", offer_id=offer_id
+            ),
+        )
+        reports.accept(other, verifyEvent, NOW)
+        self.assertEqual(len(reports.snapshot(NOW)), 2)
+        fake = signEvent(
+            taker.privkey,
+            dict(
+                maker_event, content=maker_event["content"].replace("250000", "900000")
+            ),
+        )
+        empty = market.MarketReports([taker.pubkey])
+        empty.accept(fake, verifyEvent, NOW)
+        self.assertFalse(empty.snapshot(NOW))
+        db.execute("UPDATE offers SET protocol_version=8")
+        self.assertFalse(events(taker, HOUR))
+
     def test_maker_to_subscriber_via_relay(self):
         relay = MiniNostrRelay()
         relay.start()
@@ -219,6 +288,7 @@ class TestMarketReports(unittest.TestCase):
                                     (4,1,2,23,0),(5,1,23,2,1);
         """
         )
+        db.execute("ALTER TABLE offers ADD COLUMN protocol_version INTEGER DEFAULT 8")
         done = int(BidStates.SWAP_COMPLETED)
         rows = [
             (1, 1, 0, done, HOUR, 10, 1),
@@ -321,7 +391,13 @@ class TestMarketReports(unittest.TestCase):
                 (2, done, HOUR, 12000000000, 100000000, b"b"),
             ],
         )
-        rows = list(market.maker_fills(db, HOUR, HOUR + 1, (0, b"")))
+        db.execute("ALTER TABLE offers ADD COLUMN protocol_version INTEGER DEFAULT 8")
+        rows = [
+            (bid, fill)
+            for bid, fill, _, _ in market.participant_fills(
+                db, HOUR, HOUR + 1, (0, b""), None
+            )
+        ]
         self.assertEqual(
             rows,
             [
@@ -350,7 +426,13 @@ class TestMarketReports(unittest.TestCase):
                 "INSERT INTO bids VALUES(?,1,0,?,?,?,?,?)",
                 (i, int(BidStates.SWAP_COMPLETED), HOUR, 10**8, 2 * 10**12, bytes([i])),
             )
-        fills = [fill for _, fill in market.maker_fills(db, HOUR, HOUR + 1, (0, b""))]
+        db.execute("ALTER TABLE offers ADD COLUMN protocol_version INTEGER DEFAULT 8")
+        fills = [
+            fill
+            for _, fill, _, _ in market.participant_fills(
+                db, HOUR, HOUR + 1, (0, b""), None
+            )
+        ]
         self.assertEqual(
             fills,
             [

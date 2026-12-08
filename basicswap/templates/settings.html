@@ -771,11 +771,16 @@
      Report individual completed swaps over Nostr
     </label>
     <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
+     <input type="checkbox" name="report_taker_fills" value="true" aria-describedby="market-participant-help"{% if general_settings.report_taker_fills %} checked{% endif %}>
+     Also report completed swaps when I take an offer
+    </label>
+    <p id="market-participant-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Applies to future fills on compatible offers. When both people report, the shared fill ID lets readers link both public Nostr keys to the same trade and count it once.</p>
+    <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
      <input type="checkbox" name="share_xbt_reference" value="true" aria-describedby="market-reference-warning"{% if general_settings.share_xbt_reference %} checked{% endif %}>
      Include XBT transaction references in future reports
     </label>
     <p id="market-reference-warning" class="mt-2 text-sm text-gray-700 dark:text-gray-300"><strong>Address privacy warning.</strong> Sharing transaction references links your public Nostr key to the XBT transactions for each reported swap. Anyone can look up the addresses and amounts involved and follow later spends. Turning this off stops sharing references for future swaps. Copies already published can remain on relays.</p>
-    <p id="market-reporting-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">For each XBT/BTC, XBT/USDC (Arc), or XBT/XMR fill on your offers, publish whether you bought or sold XBT, the pair, both amounts, settlement time, and a unique fill ID under your public Nostr key. Anyone can infer the price and may be able to match a fill to on-chain activity. Relays can retain published fills after you turn this off.</p>
+    <p id="market-reporting-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">For each reported XBT/BTC, XBT/USDC (Arc), or XBT/XMR fill, publish whether the maker bought or sold XBT, the pair, both amounts, settlement time, and a unique fill ID under your public Nostr key. Anyone can infer the price and may be able to match a fill to on-chain activity. Relays can retain published fills after you turn this off.</p>
     <input type="hidden" name="formid" value="{{ form_id }}">
     <button name="apply_fill_reporting" value="Apply" type="submit" class="mt-4 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg">Save reporting preference</button>
    </form>

@@ -1,5 +1,6 @@
-"""Opt-in maker attestations for individual settled mainnet XBT fills."""
+"""Opt-in participant attestations for individual settled mainnet XBT fills."""
 
+import hashlib
 import hmac
 import json
 import re
@@ -9,12 +10,16 @@ from collections import defaultdict
 from threading import Lock
 from typing import NamedTuple
 
+from coincurve.keys import PrivateKey, PublicKeyXOnly
+
 from basicswap.basicswap_util import BidStates, TxTypes
 from basicswap.chainparams import Coins
 from basicswap.util import TemporaryError
 
 KIND = 30078  # NIP-78 application-specific data
 TOPIC = "basicswap-swap-complete-v2"
+PARTICIPANT_TOPIC = "basicswap-swap-complete-v3"
+PARTICIPANT_OFFER_VERSION = 9
 HOUR = 3600
 HISTORY = 7 * 24 * HOUR
 QUOTES = {"BTC": Coins.BTC, "USDC_ARC": Coins.ARC, "XMR": Coins.XMR}
@@ -28,17 +33,19 @@ class Fill(NamedTuple):
     maker_side: str | None = None
 
 
-def coordinate(fill_id: str) -> str:
-    return f"{TOPIC}:mainnet:{fill_id}"
+def coordinate(fill_id: str, topic: str = TOPIC) -> str:
+    return f"{topic}:mainnet:{fill_id}"
 
 
-def maker_fills(cursor, since, until, after):
+def participant_fills(cursor, since, until, after, taker_since):
     """Page by settlement time and bid ID, including ties at a page boundary."""
     rows = cursor.execute(
         """SELECT b.state_time, b.bid_id, o.coin_from, o.coin_to, o.bid_reversed,
-                  b.amount, b.amount_to
+                  b.amount, b.amount_to, o.protocol_version, o.was_sent, o.offer_id
            FROM bids b JOIN offers o ON o.offer_id=b.offer_id
-           WHERE o.was_sent=1 AND b.was_received=1 AND COALESCE(b.was_sent,0)=0
+           WHERE ((o.was_sent=1 AND b.was_received=1 AND COALESCE(b.was_sent,0)=0)
+               OR (COALESCE(o.was_sent,0)=0 AND b.was_sent=1 AND COALESCE(b.was_received,0)=0
+                   AND o.protocol_version=:shared AND b.state_time>=:taker_since))
              AND b.state=:done AND b.state_time>=:since AND b.state_time<:until
              AND (b.state_time,b.bid_id)>(:last_time,:last_bid)
              AND b.amount>0 AND b.amount_to>0
@@ -46,6 +53,8 @@ def maker_fills(cursor, since, until, after):
                OR (o.coin_to=:xbt AND o.coin_from IN (:btc,:arc,:xmr)))
            ORDER BY b.state_time,b.bid_id LIMIT 8""",
         {
+            "shared": PARTICIPANT_OFFER_VERSION,
+            "taker_since": taker_since,
             "done": int(BidStates.SWAP_COMPLETED),
             "since": max(since, after[0]),
             "until": until,
@@ -57,32 +66,61 @@ def maker_fills(cursor, since, until, after):
             "xmr": Coins.XMR,
         },
     )
-    for stamp, bid_id, source, dest, reverse, amount, other in rows.fetchall():
+    for (
+        stamp,
+        bid_id,
+        source,
+        dest,
+        reverse,
+        amount,
+        other,
+        version,
+        maker,
+        offer_id,
+    ) in rows:
         if reverse:
             amount, other = other, amount
         if source == Coins.XBT:
             quote_id, base, quoted = dest, amount, other
         else:
             quote_id, base, quoted = source, other, amount
-        yield bid_id, Fill(
+        fill = Fill(
             stamp,
             next(symbol for symbol, coin in QUOTES.items() if coin == quote_id),
             base,
             quoted,
             "sell" if source == Coins.XBT else "buy",
         )
+        role = (
+            ("maker" if maker else "taker")
+            if version == PARTICIPANT_OFFER_VERSION
+            else None
+        )
+        yield bid_id, fill, role, offer_id
 
 
-def make_report(key: bytes, bid_id: bytes, fill: Fill, reference=None) -> dict:
+def make_report(
+    key: bytes, bid_id: bytes, fill: Fill, reference=None, *, role=None, offer_id=None
+) -> dict:
     if fill.maker_side not in ("buy", "sell"):
         raise ValueError("A maker report requires the XBT side of the offer")
-    fill_id = hmac.digest(
-        key, TOPIC.encode("ascii") + b"/mainnet/" + bid_id, "sha256"
-    ).hex()
-    return {
+    topic = PARTICIPANT_TOPIC if role else TOPIC
+    if role:
+        if role not in ("maker", "taker") or len(bid_id) != 28 or len(offer_id) != 28:
+            raise ValueError("Invalid participant report")
+        # Both participants know the offer and bid IDs. Neither ID goes on the feed.
+        shared = PrivateKey(
+            hashlib.sha256(topic.encode() + b"/mainnet/" + offer_id + bid_id).digest()
+        )
+        fill_id = shared.public_key_xonly.format().hex()
+    else:
+        fill_id = hmac.digest(
+            key, TOPIC.encode("ascii") + b"/mainnet/" + bid_id, "sha256"
+        ).hex()
+    event = {
         "kind": KIND,
         "created_at": fill.settled_at,
-        "tags": [["d", coordinate(fill_id)], ["t", TOPIC]],
+        "tags": [["d", coordinate(fill_id, topic)], ["t", topic]],
         "content": json.dumps(
             {
                 "fill_id": fill_id,
@@ -91,11 +129,52 @@ def make_report(key: bytes, bid_id: bytes, fill: Fill, reference=None) -> dict:
                 "xbt_units": fill.base_units,
                 "quote_units": fill.quote_units,
                 "maker_side": fill.maker_side,
+                **({"reporter_role": role} if role else {}),
                 **({"xbt_reference": reference} if reference is not None else {}),
             },
             separators=(",", ":"),
         ),
     }
+    if role:
+        from .client import eventID
+
+        author = PrivateKey(key).public_key_xonly.format().hex()
+        digest = eventID(author, fill.settled_at, KIND, event["tags"], event["content"])
+        event["tags"].append(
+            ["proof", shared.sign_schnorr(digest, aux_randomness=None).hex()]
+        )
+    return event
+
+
+def report_scope(event, data):
+    """Return the signer namespace for v2, or the shared namespace for v3."""
+    fill_id = data["fill_id"]
+    if "reporter_role" not in data:
+        if event["tags"] == [["d", coordinate(fill_id)], ["t", TOPIC]]:
+            return event["pubkey"]
+    elif data["reporter_role"] in ("maker", "taker") and data.get("maker_side") in (
+        "buy",
+        "sell",
+    ):
+        from .client import eventID
+
+        tags = event["tags"]
+        if (
+            len(tags) == 3
+            and tags[:2]
+            == [["d", coordinate(fill_id, PARTICIPANT_TOPIC)], ["t", PARTICIPANT_TOPIC]]
+            and isinstance(tags[2], list)
+            and len(tags[2]) == 2
+            and tags[2][0] == "proof"
+        ):
+            digest = eventID(
+                event["pubkey"], event["created_at"], KIND, tags[:2], event["content"]
+            )
+            if PublicKeyXOnly(bytes.fromhex(fill_id)).verify(
+                bytes.fromhex(tags[2][1]), digest
+            ):
+                return ""
+    raise ValueError("Invalid fill coordinate or proof")
 
 
 def xbt_reference(cursor, bid_id, fill):
@@ -170,28 +249,40 @@ class MarketReports:
                 or not now - HISTORY <= stamp <= now
                 or type(event["created_at"]) is not int
                 or event["created_at"] != stamp
-                or event["tags"] != [["d", coordinate(fill_id)], ["t", TOPIC]]
                 or any(type(n) is not int or not 0 < n < 2**63 for n in (base, quoted))
                 or not verify(event)
             ):
                 return
+            scope = report_scope(event, data)
         except (KeyError, TypeError, ValueError):
             return
-        key = (event["pubkey"], fill_id)
         row = (event["id"], Fill(stamp, pair[4:], base, quoted, data.get("maker_side")))
         with self.lock:
             if now >= self.next_prune:
                 self.rows = self._recent(now)
                 self.next_prune = now + 60
-            if preferred(row, self.rows.get(key)):
-                self.rows[key] = row
+            author_key = (scope, fill_id, event["pubkey"])
+            current = self.rows.get(author_key)
+            if preferred(row, current[:2] if current else None):
+                self.rows[author_key] = (*row, data.get("reporter_role"))
 
     def _recent(self, now):
         return {k: v for k, v in self.rows.items() if v[1].settled_at >= now - HISTORY}
 
-    def snapshot(self, now):
+    def ranked_snapshot(self, now):
         with self.lock:
-            return self._recent(now)
+            rows = {}
+            for (scope, fill_id, author), (eid, fill, role) in self._recent(
+                now
+            ).items():
+                key = (scope, fill_id)
+                rank = (role == "taker", author)
+                if key not in rows or rank < rows[key][0]:
+                    rows[key] = (rank, (eid, fill))
+            return rows
+
+    def snapshot(self, now):
+        return {key: row for key, (_, row) in self.ranked_snapshot(now).items()}
 
 
 def publish_reports(swap, now):
@@ -210,13 +301,19 @@ def publish_reports(swap, now):
         if type(since) is not int or not 0 < since < now:
             return
         reference_since = swap.settings.get("market_xbt_reference_from")
-        for bid_id, fill in maker_fills(
-            cursor, max(since, now - HISTORY), now, client.market_cursor
+        for bid_id, fill, role, offer_id in participant_fills(
+            cursor,
+            max(since, now - HISTORY),
+            now,
+            client.market_cursor,
+            swap.settings.get("market_taker_from") or None,
         ):
             reference = None
             if type(reference_since) is int and 0 < reference_since <= fill.settled_at:
                 reference = xbt_reference(cursor, bid_id, fill)
-            report = make_report(client.privkey, bid_id, fill, reference)
+            report = make_report(
+                client.privkey, bid_id, fill, reference, role=role, offer_id=offer_id
+            )
             event = signEvent(client.privkey, report)
             try:
                 client.publishEvent(event)
@@ -236,9 +333,17 @@ def chart_history(swap, days, reference):
     reports = {}
     for net in swap.active_networks:
         if net["type"] == "nostr":
-            for key, row in net["client"].market_reports.snapshot(now).items():
-                if preferred(row, reports.get(key)):
-                    reports[key] = row
+            for key, (rank, row) in (
+                net["client"].market_reports.ranked_snapshot(now).items()
+            ):
+                previous = reports.get(key)
+                if (
+                    previous is None
+                    or rank < previous[0]
+                    or (rank == previous[0] and preferred(row, previous[1]))
+                ):
+                    reports[key] = (rank, row)
+    reports = {key: row for key, (_, row) in reports.items()}
     if not reports:
         return reference, 0
 

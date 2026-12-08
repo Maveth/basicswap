@@ -4689,6 +4689,14 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 )
             else:
                 msg_buf.protocol_version = PROTOCOL_VERSION_SECRET_HASH
+            # Older publishers use an author-specific ID. Mark new offers before any
+            # bids exist so that both participants agree on one reporting format.
+            from .network.nostr.market import PARTICIPANT_OFFER_VERSION, QUOTES
+
+            if Coins.XBT in (coin_from, coin_to) and (
+                coin_from in QUOTES.values() or coin_to in QUOTES.values()
+            ):
+                msg_buf.protocol_version = PARTICIPANT_OFFER_VERSION
             msg_buf.coin_from = int(coin_from)
             msg_buf.coin_to = int(coin_to)
             msg_buf.amount_from = int(amount)
@@ -14689,7 +14697,51 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
             )
         self.saveBidInSession(bid_id, bid, cursor, xmr_swap, save_in_progress=offer)
 
-    def sendXmrBidLockRelease(self, bid_id: bytes, cursor) -> None:
+    def canResendLockRelease(self, bid, offer, xmr_swap, cursor=None) -> bool:
+        if (
+            offer.swap_type != SwapTypes.XMR_SWAP
+            or not bid.in_progress
+            or bid.state != BidStates.XMR_SWAP_LOCK_RELEASED
+            or bool(bid.was_sent) == bool(offer.was_sent)
+            or not xmr_swap
+            or not xmr_swap.al_lock_spend_tx_esig
+            or TxTypes.XMR_SWAP_A_LOCK_REFUND in bid.txns
+        ):
+            return False
+        reverse = self.is_reverse_ads_bid(offer.coin_from, offer.coin_to)
+        if bool(bid.was_sent) != reverse:
+            return False
+        use_cursor = self.openDB(cursor)
+        try:
+            src, dest = (
+                (bid.bid_addr, offer.addr_from)
+                if reverse
+                else (offer.addr_from, bid.bid_addr)
+            )
+            if bid.message_nets != "nostr" and not self.getMessageRoute(
+                MessageNetworks.NOSTR, src, dest, cursor=use_cursor
+            ):
+                return False
+            last = use_cursor.execute(
+                "SELECT MAX(created_at) FROM message_links WHERE linked_type=? AND linked_id=? AND msg_type=?",
+                (Concepts.BID, bid.bid_id, MessageTypes.XMR_BID_LOCK_RELEASE_LF),
+            ).fetchone()[0]
+            return last is not None and self.getTime() - last >= 300
+        finally:
+            if cursor is None:
+                self.closeDB(use_cursor, commit=False)
+
+    def resendLockRelease(self, bid_id):
+        self.checkSystemStatus()
+        cursor = self.openDB()
+        sent = False
+        try:
+            sent = self.sendXmrBidLockRelease(bid_id, cursor, resend=True)
+            ensure(sent, "The lock release could not be resent safely.")
+        finally:
+            self.closeDB(cursor, commit=sent)
+
+    def sendXmrBidLockRelease(self, bid_id: bytes, cursor, *, resend=False) -> bool:
         # Leader sending lock tx a release secret (MSG5F)
         self.log.debug(f"Sending bid secret for adaptor-sig bid {self.log.id(bid_id)}.")
 
@@ -14701,6 +14753,14 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         ensure(offer, f"Offer not found: {self.log.id(bid.offer_id)}.")
         ensure(xmr_offer, f"Adaptor-sig offer not found: {self.log.id(bid.offer_id)}.")
 
+        if resend:
+            ensure(
+                self.canResendLockRelease(bid, offer, xmr_swap, cursor),
+                "A previously sent Nostr lock release is required. Wait at least five minutes between sends.",
+            )
+            network = self.getActiveNetwork(MessageNetworks.NOSTR)
+            ensure(network["client"].numConnected(), "No Nostr relay is connected.")
+
         if TxTypes.XMR_SWAP_A_LOCK_REFUND in bid.txns:
             self.log.warning(
                 f"Not releasing the lock tx secret for bid {self.log.id(bid_id)}: Chain A lock refund tx already exists."
@@ -14711,7 +14771,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 "Chain A lock refund tx already exists",
                 cursor,
             )
-            return
+            return False
 
         reverse_bid: bool = self.is_reverse_ads_bid(offer.coin_from, offer.coin_to)
 
@@ -14744,7 +14804,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     "",
                     cursor,
                 )
-                return
+                return False
 
         # The release can't be undone, and lock tx B may have left the chain since it was last checked
         ci_to = self.ci(Coins(offer.coin_from if reverse_bid else offer.coin_to))
@@ -14779,6 +14839,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
             msg_valid,
             cursor,
             message_nets=bid.message_nets,
+            nostr_only=resend,
             payload_version=offer.smsg_payload_version,
         )
         self.addMessageLink(
@@ -14789,8 +14850,10 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
             cursor=cursor,
         )
 
-        bid.setState(BidStates.XMR_SWAP_LOCK_RELEASED)
-        self.saveBidInSession(bid_id, bid, cursor, xmr_swap, save_in_progress=offer)
+        if not resend:
+            bid.setState(BidStates.XMR_SWAP_LOCK_RELEASED)
+            self.saveBidInSession(bid_id, bid, cursor, xmr_swap, save_in_progress=offer)
+        return True
 
     def redeemXmrBidCoinALockTx(self, bid_id: bytes, cursor) -> None:
         # Follower redeeming A lock tx
@@ -15959,6 +16022,13 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         ensure(msg["to"] == addr_sent_to, "Received on incorrect address")
         ensure(msg["from"] == addr_sent_from, "Sent from incorrect address")
 
+        if (
+            not (bid.was_sent and offer.was_sent)
+            and xmr_swap.al_lock_spend_tx_esig
+            and xmr_swap.al_lock_spend_tx_esig == msg_data.al_lock_spend_tx_esig
+        ):
+            return  # This release already scheduled redemption.
+
         bid_in_unexpected_state: bool = False
         allowed_states = [
             BidStates.XMR_SWAP_SCRIPT_COIN_LOCKED,
@@ -16920,6 +16990,18 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 elif not enabled and "market_sided_fill_publish_from" in settings_copy:
                     del settings_copy["market_sided_fill_publish_from"]
                     settings_changed = True
+                taker = data.get(
+                    "report_taker_fills", "market_taker_from" in settings_copy
+                )
+                ensure(type(taker) is bool, "Taker report preference must be boolean")
+                if enabled and taker and "market_taker_from" not in settings_copy:
+                    settings_copy["market_taker_from"] = self.getTime() + 1
+                    settings_changed = True
+                elif (
+                    not enabled or not taker
+                ) and "market_taker_from" in settings_copy:
+                    del settings_copy["market_taker_from"]
+                    settings_changed = True
                 share = data.get(
                     "share_xbt_reference", "market_xbt_reference_from" in settings_copy
                 )
@@ -17213,6 +17295,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 if (
                     data.get("report_individual_fills") is False
                     or data.get("share_xbt_reference") is False
+                    or data.get("report_taker_fills") is False
                 ):
                     for net in self.active_networks:
                         if net["type"] == "nostr":
