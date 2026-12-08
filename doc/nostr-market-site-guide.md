@@ -98,14 +98,22 @@ Recheck evidence so a reorganization or conflict can remove a prior match. Paper
 
 **Worked candle.** Two matched fills in the same minute sell 2 XBT for 0.004 BTC, then 1 XBT for 0.003 BTC. Open/low = 0.002, close/high = 0.003 BTC per XBT. Volume = 3 XBT, count = 2 and VWAP = 0.007 / 3 ≈ 0.00233333 BTC per XBT. A second signature for the first fill or a third fill awaiting confirmation leaves the matched candle unchanged. When the third fill qualifies, rebuild its original settlement minute.
 
-## Check an integration
+## How xbt.live can read directly from Nostr
 
-For operators with a **Paperclip-compatible tracker**, this request selects hourly USD candles from matched fills across all three pairs. Set `TRACKER_URL` to your collector's HTTP base URL. This endpoint belongs to the tracker; independent Nostr consumers implement the same filter locally.
+xbt.live can run this entirely on its own infrastructure. The two inputs are signed fill reports from public Nostr relays and transaction data from an XBT mainnet node or explorer. Access to Paperclip’s tracker is optional.
+
+1. **Collect the reports.** Send the [WebSocket subscription](#quick-start) to the public relays. It returns both completion topics, including reports from previously unseen keys. [Verify the signatures and deduplicate](#verify-signatures-and-count-each-fill-once) so a maker and taker reporting the same v3 fill count once.
+2. **Check the XBT amount locally.** When a report contains `xbt_reference`, fetch the spending transaction from your XBT source. For example, substitute the value of `xbt_reference.spend` in `https://mempool.guide/api/tx/<spend>`. Apply the [amount-match check](#filter-for-confirmed-xbt-amount-matches) to confirm that it spent the referenced lock output, that the output contained exactly `xbt_units` satoshis, and that the spend confirmed within the settlement window.
+3. **Filter before charting.** Include a fill once its evidence is fresh and the outpoint is unique to that fill. Keep pending or reference-free reports in the trade list. When a pending spend confirms, update the candle for the original settlement time. Use these same eligible fills for [USD conversion, volume and VWAP](#make-candles-and-a-usd-composite).
+
+**Test your collector.** Replay one report from two relays, then add its counterparty’s agreeing report. Count and volume should stay the same. Exercise a spend that confirms and later loses confirmation in a reorg. The matched candle should gain one fill and then lose it. Also check wrong amounts, reused outputs, conflicting terms, missing FX and late arrivals across a bucket boundary.
+
+### Optional HTTP example for an existing tracker
+
+If you already run a tracker that serves the Paperclip market API, set `TRACKER_URL` to **your own instance’s HTTP base URL**. This request reads hourly USD candles that your tracker has already filtered. The `matched=1` parameter applies only to this HTTP API. For a direct Nostr integration, use the three steps above.
 
 ```sh
 curl -fsS "$TRACKER_URL/api/market?pair=XBT-USD&step=3600&matched=1"
 ```
 
 Use `candles`, `recent`, `volume24` (XBT satoshis) and `count24` for the filtered chart. `reported_recent` is the **unfiltered** trade list and can include unmatched or unpriced fills. Use `pair=XBT-BTC`, `XBT-USDC_ARC` or `XBT-XMR` for native prices. The USD response also includes `unpriced24` for eligible fills missing FX coverage.
-
-Before publishing, replay one report from two relays, add its counterparty's report, and verify count and volume stay the same. Feed an unconfirmed spend, confirm it, then simulate a reorg: its candle should gain one fill and then lose it. Check wrong amounts, reused outputs, conflicting terms, missing FX and late arrivals across a bucket boundary. Expose the last settlement time, matched volume, fill count and FX coverage alongside the price.
