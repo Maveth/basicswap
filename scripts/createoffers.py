@@ -919,7 +919,12 @@ def process_offers(args, config, script_state) -> None:
         now_ts = int(time.time())
         if matching_sent_offers:
             newest = max(matching_sent_offers, key=lambda item: item.get("created_at", 0))
-            newest_left = int(newest.get("expired_at") or 0) - now_ts
+            raw_exp = newest.get("expire_at", newest.get("expired_at"))
+            try:
+                newest_left = int(raw_exp) - now_ts
+            except (TypeError, ValueError):
+                # A time we cannot read is not a reason to take the offer down.
+                continue
             if newest_left >= OFFER_RENEW_BEFORE:
                 continue
             # Replace the expiring listing. Revoke it first so two offers for

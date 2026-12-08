@@ -227,8 +227,8 @@ class PrebidDoesNotHideOfferTest(unittest.TestCase):
             "coin_to": "XBT", "amount_from": "5",
         }
 
-        def run(expired_at, balance="5", revoke=True):
-            sent = [dict(held, expired_at=expired_at)]
+        def run(expire_at, balance="5", revoke=True):
+            sent = [dict(held, expire_at=expire_at)]
 
             def api(endpoint, data=None):
                 if endpoint == "sentoffers":
