@@ -28,9 +28,22 @@ The following is **decoded example content**, suitable as a parsing fixture. Nos
 - `maker_side` is `buy` when the maker received XBT and `sell` when the maker supplied XBT. Label this explicitly as the maker’s side. Older fills omit the field and have unknown side. Candle colors follow open and close prices independently.
 - `xbt_units` and `quote_units` are positive integers below 2^63, with 8 decimals for XBT, BTC, and BasicSwap USDC on Arc. XMR uses 12 decimals (piconero). Use a lossless JSON integer parser. Divide quote units by XBT units and divide by 10,000 for the XMR pair to get **quote per XBT**. The example is 2 XBT for 0.004 BTC, or 0.002 BTC per XBT. Keep integer amounts and decimal or rational arithmetic through aggregation.
 
+## Check the XBT output when a reference is present
+
+Makers may separately opt in to including an `xbt_reference` object with the
+lock transaction ID (`txid`), zero-based output index (`vout`) and the
+spending transaction ID (`spend`). This applies only to future settlements
+with available transaction records. Link the exact input to the XBT mainnet
+output, check its value against `xbt_units`, require confirmation, and compare
+the spending block time with `settled_at` using a disclosed tolerance. Deduplicate
+by outpoint across reporters, recheck after reorganizations, and keep missing
+or mismatched references out of any chain-matched series. These checks can
+corroborate an XBT amount and time. They cannot establish a successful atomic
+swap, the other leg's value, the parties' independence, or a fair market price.
+
 ## Deduplicate before updating volume
 
-Use **(maker public key, fill ID)** within this feed as the storage key. Distinct fills can have identical timestamps, pairs, prices and amounts. One maker can fill the same offer several times. Each fill gets its own identifier, derived locally from the maker’s key and the private bid identifier. Raw bid IDs, transaction IDs and addresses are omitted. Relay deliveries and restarts of the same maker with the same signing key reproduce the same event ID.
+Use **(maker public key, fill ID)** within this feed as the storage key. Distinct fills can have identical timestamps, pairs, prices and amounts. One maker can fill the same offer several times. Each fill gets its own identifier, derived locally from the maker’s key and the private bid identifier. The default report omits transaction IDs. The optional reference identifies both XBT transactions and lets readers look up their addresses.
 
 One possible SQLite schema and upsert for **already verified** events follows. Supply `author` from the verified envelope. Key rotations should have explicit, non-overlapping effective settlement times for the old and new author. With a different signing key, the same fill can acquire a different identifier.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from basicswap.basicswap_util import BidStates
+from basicswap.basicswap_util import BidStates, TxTypes
 from basicswap.chainparams import Coins
 from basicswap.network.nostr import market
 from basicswap.network.nostr.client import NostrClient, signEvent, verifyEvent
@@ -58,6 +58,40 @@ class TestMarketReports(unittest.TestCase):
             self.assertEqual(node.settings["market_sided_fill_publish_from"], NOW + 1)
             self.assertIsNone(apply(False))
             self.assertEqual(apply(True), NOW + 3601)
+            self.assertNotIn("market_xbt_reference_from", node.settings)
+            BasicSwap.editGeneralSettings(
+                node, {"report_individual_fills": True, "share_xbt_reference": True}
+            )
+            self.assertEqual(node.settings["market_xbt_reference_from"], NOW + 3601)
+            apply(False)
+            self.assertNotIn("market_xbt_reference_from", node.settings)
+
+    def test_xbt_reference_uses_correct_chain_and_output(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE transactions(bid_id,tx_type,txid,vout,spend_txid)")
+        a, b = TxTypes.XMR_SWAP_A_LOCK, TxTypes.XMR_SWAP_B_LOCK
+        for kind in (a, b):
+            db.execute(
+                "INSERT INTO transactions VALUES(?,?,?,?,?)",
+                (b"bid", int(kind), bytes([kind]) * 32, 1, b"s" * 32),
+            )
+        for quote, side, kind in (
+            ("BTC", "buy", b),
+            ("BTC", "sell", a),
+            ("XMR", "buy", a),
+            ("USDC_ARC", "sell", b),
+        ):
+            fill = market.Fill(NOW, quote, 1, 1, side)
+            ref = market.xbt_reference(db.cursor(), b"bid", fill)
+            self.assertEqual(
+                ref,
+                {
+                    "txid": (bytes([kind]) * 32).hex(),
+                    "vout": 1,
+                    "spend": (b"s" * 32).hex(),
+                },
+            )
 
     def event(self, quote, base, quoted, bid_id=b"bid-one", stamp=HOUR):
         fill = market.Fill(stamp, quote, base, quoted, "sell")
@@ -236,6 +270,35 @@ class TestMarketReports(unittest.TestCase):
             )
             self.client.market_cursor = (0, b"")  # restart
             self.assertEqual(publish_all(), ids)
+            db.execute("CREATE TABLE transactions(bid_id,tx_type,txid,vout,spend_txid)")
+            bid = bytes(28)
+            db.executemany(
+                "INSERT INTO transactions VALUES(?,?,?,?,?)",
+                [
+                    (bid, int(TxTypes.XMR_SWAP_A_LOCK), b"l" * 32, 3, None),
+                    (bid, int(TxTypes.XMR_SWAP_A_LOCK_SPEND), b"s" * 32, None, None),
+                ],
+            )
+            for cutoff, expected in ((HOUR + 1, 0), (HOUR, 1)):
+                self.client.market_cursor = (0, b"")
+                self.client._pending_publishes.clear()
+                swap.settings["market_xbt_reference_from"] = cutoff
+                market.publish_reports(swap, HOUR + 2)
+                events = [
+                    json.loads(p.event_json)[1]
+                    for p in self.client._pending_publishes.values()
+                ]
+                refs = []
+                for event in events:
+                    self.assertTrue(verifyEvent(event))
+                    self.assertLessEqual(len(event["content"]), 512)
+                    if ref := json.loads(event["content"]).get("xbt_reference"):
+                        refs.append(ref)
+                self.assertEqual(
+                    refs,
+                    [{"txid": (b"l" * 32).hex(), "vout": 3, "spend": (b"s" * 32).hex()}]
+                    * expected,
+                )
 
     def test_arc_amounts_in_both_offer_directions(self):
         db = sqlite3.connect(":memory:")

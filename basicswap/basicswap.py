@@ -16920,6 +16920,22 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 elif not enabled and "market_sided_fill_publish_from" in settings_copy:
                     del settings_copy["market_sided_fill_publish_from"]
                     settings_changed = True
+                share = data.get(
+                    "share_xbt_reference", "market_xbt_reference_from" in settings_copy
+                )
+                ensure(type(share) is bool, "Reference preference must be boolean")
+                if (
+                    enabled
+                    and share
+                    and "market_xbt_reference_from" not in settings_copy
+                ):
+                    settings_copy["market_xbt_reference_from"] = self.getTime() + 1
+                    settings_changed = True
+                elif (
+                    not enabled or not share
+                ) and "market_xbt_reference_from" in settings_copy:
+                    del settings_copy["market_xbt_reference_from"]
+                    settings_changed = True
 
             if "debug" in data:
                 new_value = data["debug"]
@@ -17194,7 +17210,10 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     json.dump(settings_copy, fp, indent=4)
                 shutil.move(settings_path_new, settings_path)
                 self.settings = settings_copy
-                if data.get("report_individual_fills") is False:
+                if (
+                    data.get("report_individual_fills") is False
+                    or data.get("share_xbt_reference") is False
+                ):
                     for net in self.active_networks:
                         if net["type"] == "nostr":
                             net["client"].cancelMarketReports()
