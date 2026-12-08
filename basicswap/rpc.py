@@ -143,7 +143,11 @@ class Jsonrpc:
                     connection.sock.settimeout(timeout)
             headers = self.__transport._extra_headers[:]
 
-            request_body = {"method": method, "params": params, "id": self.__request_id}
+            request_body = {
+                "method": method,
+                "params": [] if params is None else params,
+                "id": self.__request_id,
+            }
 
             connection.putrequest("POST", self.__handler)
             headers.append(("Content-Type", "application/json"))
