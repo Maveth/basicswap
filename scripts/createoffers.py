@@ -134,6 +134,10 @@ def get_fee_reserve(coin_from_id, coin_to_id, amount, multiplier):
     return _fee_reserve_cache[key]
 
 
+# Post the next offer while the current one still has this long to run, so a
+# pair does not go dark between expiry and the following pass.
+OFFER_RENEW_BEFORE: int = 180
+
 DEFAULT_CONFIG_FILE: str = "createoffers.json"
 DEFAULT_STATE_FILE: str = "createoffers_state.json"
 
@@ -892,8 +896,17 @@ def process_offers(args, config, script_state) -> None:
             matching_sent_offers.sort(key=lambda item: item["created_at"], reverse=True)
             for old in matching_sent_offers[1:]:
                 revoke_offer(old["offer_id"], args, refuse_if_negotiating=True)
+            matching_sent_offers = matching_sent_offers[:1]
 
-        if offers_found > 0:
+        now_ts = int(time.time())
+        newest_left = None
+        if matching_sent_offers:
+            newest = max(matching_sent_offers, key=lambda item: item.get("created_at", 0))
+            newest_left = int(newest.get("expired_at") or 0) - now_ts
+        # One live offer is enough until it is close to expiry. Then post the
+        # replacement while the old one is still up, if the wallet can cover both.
+        needs_offer = offers_found == 0 or newest_left is None or newest_left < OFFER_RENEW_BEFORE
+        if not needs_offer:
             continue
 
         try:
@@ -956,16 +969,8 @@ def process_offers(args, config, script_state) -> None:
                 print(f"Error calculating steps: {e}. Using max available amount.")
                 offer_amount = min(offer_ceiling, available_balance)
 
-        delay_next_offer_before = script_state.get("delay_next_offer_before", 0)
-        if delay_next_offer_before > int(time.time()):
-            if args.debug:
-                print(
-                    "Delaying offers until {}".format(
-                        time.ctime(delay_next_offer_before)
-                    )
-                )
-            break
-
+        # A template with no offer, or one about to expire, is posted in this
+        # pass. The gap between offers must not leave the other pairs down.
         coin_from_id_for_rates = coin_from_data["id"]
         coin_to_id_for_rates = coin_to_data["id"]
 

@@ -216,6 +216,54 @@ class PrebidDoesNotHideOfferTest(unittest.TestCase):
         self.assertEqual(taken, ["cheap-a", "cheap-b"])
         self.assertEqual(submit.call_args_list[-1].args[-1]["amt_from"], 5)
 
+    def test_live_offer_is_renewed_before_it_expires_and_a_fresh_one_is_kept(self):
+        now = int(__import__("time").time())
+        state = {
+            "offers": {"maker": [{"offer_id": "live"}]},
+            "delay_next_offer_before": now + 3600,
+        }
+        held = {
+            "offer_id": "live", "created_at": 1, "coin_from": "USDC",
+            "coin_to": "XBT", "amount_from": "5",
+        }
+
+        def run(expired_at):
+            sent = [dict(held, expired_at=expired_at)]
+
+            def api(endpoint, data=None):
+                if endpoint == "sentoffers":
+                    return sent if (data or {}).get("offset", 0) == 0 else []
+                return self._api([])(endpoint, data)
+
+            return self._run(api, self._template(), state)
+
+        self.assertEqual(run(now + 1000).call_count, 0)
+        renewed = run(now + 30)
+        self.assertEqual([c.args[3] for c in renewed.call_args_list], ["offers/new"])
+
+    def test_every_uncovered_template_posts_in_one_pass(self):
+        now = int(__import__("time").time())
+        templates = [
+            self._template(id="one", name="one"),
+            self._template(id="two", name="two"),
+        ]
+        state = {"delay_next_offer_before": now + 3600}
+        config = dict(
+            offers=templates, fee_reserve_mult=1,
+            min_seconds_between_offers=60, max_seconds_between_offers=60,
+        )
+        with (
+            patch.dict(createoffers.coins_map, self._coins()),
+            patch.object(createoffers, "read_json_api", self._api([])),
+            patch.object(createoffers, "get_wallet_info", return_value={"balance": "20"}),
+            patch.object(createoffers, "get_fee_reserve", return_value=0.01),
+            patch.object(createoffers, "submit", side_effect=lambda *args: args[3] + "-id") as submit,
+            patch.object(createoffers, "finish_submission"),
+        ):
+            createoffers.process_offers(SimpleNamespace(debug=False), config, state)
+        names = [c.args[2]["name"] for c in submit.call_args_list if c.args[3] == "offers/new"]
+        self.assertEqual(sorted(names), ["one", "two"])
+
     def test_failed_prebid_still_waits_for_reconciliation(self):
         state = {"prebids": {"maker": [{"bid_id": "bad"}]}}
         bids = {"bad": {"bid_state_ind": int(createoffers.BidStates.BID_ERROR), "amt_to": "1"}}
