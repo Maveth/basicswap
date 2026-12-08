@@ -126,7 +126,7 @@ const api = {
                 if (Array.isArray(historicalData[coin]) && historicalData[coin].length >= 2) {
                     results[coin] = historicalData[coin];
 
-                    const cacheKey = `historical_${coin}_${resolution}`;
+                    const cacheKey = coin === 'XBT' ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
                     CacheManager.set(cacheKey, historicalData[coin], 'historical');
                 }
             });
@@ -136,7 +136,7 @@ const api = {
             console.error('Error fetching historical data:', error);
 
             for (const coin of coinSymbols) {
-                const cacheKey = `historical_${coin}_${resolution}`;
+                const cacheKey = coin === 'XBT' ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
                 const cachedData = CacheManager.get(cacheKey);
                 if (cachedData) {
                     results[coin] = cachedData.value;
@@ -501,7 +501,8 @@ destroyChart: function() {
           backgroundColor: gradient,
           tension: 0.4,
           fill: true,
-          pointRadius: 2,
+          pointRadius: ctx => ctx.raw?.volume ? 5 : 2,
+          pointBackgroundColor: ctx => ctx.raw?.volume ? '#ed8936' : 'rgba(77, 132, 240, 1)',
           pointHoverRadius: 4,
         }]
       },
@@ -601,6 +602,10 @@ destroyChart: function() {
             padding: 8,
             displayColors: false,
             callbacks: {
+              afterLabel: item => item.raw?.volume
+                ? [`Swap average: $${item.raw.swapPrice.toFixed(2)}`, `BasicSwap: ${item.raw.volume} XBT`,
+                   `NonKYC: ${item.raw.venueVolume} XBT`,
+                   `Swap weight: ${(100 * item.raw.volume / (item.raw.volume + item.raw.venueVolume)).toFixed(2)}%`] : '',
               title: (tooltipItems) => {
                 const date = new Date(tooltipItems[0].parsed.x);
                 if (window.config.currentResolution === 'day') {
@@ -663,7 +668,8 @@ destroyChart: function() {
       let rawDataPoints = [];
 
       if (Array.isArray(data)) {
-        rawDataPoints = data.map(([timestamp, price]) => ({
+        rawDataPoints = data.map(([timestamp, price, swapPrice, volume, venueVolume]) => ({
+          swapPrice, volume, venueVolume,
           time: new Date(timestamp).getTime(),
           close: price
         }));
@@ -692,7 +698,7 @@ destroyChart: function() {
         const days = chartConfig.resolutions[window.config.currentResolution].days;
         const points = rawDataPoints.filter(p => p.time >= now - days * 86400000 &&
           p.time <= now && Number.isFinite(p.close) && p.close > 0);
-        return points.length < 2 ? [] : points.map(p => ({ x: p.time, y: p.close }));
+        return points.length < 2 ? [] : points.map(p => ({ x: p.time, y: p.close, swapPrice: p.swapPrice, volume: p.volume, venueVolume: p.venueVolume }));
       }
 
       let preparedData = [];
@@ -803,7 +809,7 @@ destroyChart: function() {
         chartModule.showChartLoader();
       }
       chartModule.loadStartTime = Date.now();
-      const cacheKey = `chartData_${coinSymbol}_${selectedRange}`;
+      const cacheKey = coinSymbol === 'XBT' ? `chartData_XBT_volume_v2_${selectedRange}` : `chartData_${coinSymbol}_${selectedRange}`;
       const cachedData = !forceRefresh ? CacheManager.get(cacheKey) : null;
       let data;
       if (cachedData && Object.keys(cachedData.value).length > 0) {
@@ -830,7 +836,8 @@ destroyChart: function() {
       if (chartData.length > 0 && chartModule.chart) {
         if (coinSymbol === 'XBT' && coverage) {
           const date = p => new Date(p.x).toISOString().slice(0, 10);
-          coverage.textContent = `Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;
+          const hours = chartData.filter(p => p.volume).length;
+          coverage.textContent = `Hours with swap data in this range: ${hours}. Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;
         }
         chartModule.chart.data.datasets[0].data = chartData;
         chartModule.chart.data.datasets[0].label = `${coinSymbol} Price (USD)`;
