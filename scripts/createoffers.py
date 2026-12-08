@@ -607,24 +607,34 @@ def prebid_sales(args, state, template):
         if "sold" in record:
             continue
         info = read_json_api("bids/" + record["bid_id"])
+        # Still open. commitments() reserves its coins, so the template can
+        # take another offer or post with whatever balance remains.
         if not safety.terminal(info):
-            return None
+            continue
         if info["bid_state_ind"] in (BidStates.BID_ERROR, BidStates.XMR_SWAP_FAILED_SWIPED,
                                      BidStates.XMR_SWAP_FAILED_SWIPED_MERCY_UNUSED):
             print(f"Pre-bid {record['bid_id']} needs reconciliation before this sale resumes")
             return None
         record["sold"] = str(safety.amount(info["amt_to"])) if info["bid_state_ind"] == BidStates.SWAP_COMPLETED else "0"
         write_state(args.statefile, state)
-    return sum((safety.amount(record["sold"]) for record in records), Decimal(0))
+    return sum(
+        (safety.amount(record["sold"]) for record in records if "sold" in record),
+        Decimal(0),
+    )
 
 
 def attempt_prebid(args, config, state, template, rate, budget, sell, buy):
+    """Take every in-range offer the bid allowance can pay. Returns sell-coin spent.
+
+    The caller posts the template with whatever balance remains. An open bid does
+    not by itself hide that offer.
+    """
     if not template.get("attempt_bids_first") or config.get("test_mode"):
-        return False
+        return Decimal(0)
     percentage = min(safety.amount(template.get("max_bid_percentage", 50)), 100)
     allowance = safety.amount(budget) * percentage / 100
     if not allowance:
-        return False
+        return Decimal(0)
     target = safety.amount(rate)
     ceiling = (1 + safety.amount(template.get("bid_rate_tolerance", 2)) / 100) / target
     floor = safety.amount(template.get("minrate", 0))
@@ -636,13 +646,15 @@ def attempt_prebid(args, config, state, template, rate, budget, sell, buy):
     strategy = template.get("bid_strategy", "balanced")
     policy = {"balanced": "all", "aggressive": "all", "conservative": "auto_accept_only",
               "auto_accept_only": "auto_accept_only"}.get(strategy)
+    spent = Decimal(0)
     for offer in sorted(offers, key=lambda item: safety.amount(item["rate"])):
         price = safety.amount(offer["rate"])
-        if not price or price > ceiling or any(b["offer_id"] == offer["offer_id"] for b in active):
+        if spent >= allowance or not price or price > ceiling or any(
+                b["offer_id"] == offer["offer_id"] for b in active):
             continue
         if not safety.eligible(read_json_api, offer, policy):
             continue
-        limits = {"amount": allowance / price, "min_swap_amount": buy["min_amount"],
+        limits = {"amount": (allowance - spent) / price, "min_swap_amount": buy["min_amount"],
                   "min_coin_to_balance": template["min_coin_from_amt"]}
         size = safety.bid_size(read_json_api, get_wallet_info, get_fee_reserve, offer, buy, sell,
                                limits, active, config["fee_reserve_mult"])
@@ -654,9 +666,18 @@ def attempt_prebid(args, config, state, template, rate, budget, sell, buy):
         bid_id = submit(args, state, template, "bids/new", data)
         state.setdefault("prebids", {}).setdefault(template["id"], []).append({"bid_id": bid_id})
         finish_submission(args, state)
-        # Wait for settlement before advertising the unused portion of this sale.
-        return True
-    return False
+        paid = safety.amount(size) * price
+        fee = get_fee_reserve(sell["id"], buy["id"], float(paid), config["fee_reserve_mult"]) or 0
+        active.append({
+            "offer_id": offer["offer_id"],
+            "coin_to": sell["name"],
+            "coin_from": buy["name"],
+            "amt_to": paid,
+            "amt_from": size,
+            "reserved_fee": fee,
+        })
+        spent += paid + safety.amount(fee)
+    return spent
 
 
 def withdraw_inactive(args, state, config, sent):
@@ -1273,9 +1294,44 @@ def process_offers(args, config, script_state) -> None:
         if config.get("test_mode"):
             print(f"Would create offer for {offer_template['name']}")
             continue
-        if attempt_prebid(args, config, script_state, offer_template, use_rate, offer_amount,
-                          coin_from_data, coin_to_data):
-            continue
+        bid_spend = attempt_prebid(
+            args, config, script_state, offer_template, use_rate, offer_amount,
+            coin_from_data, coin_to_data,
+        )
+        if bid_spend:
+            spendable_balance -= float(bid_spend)
+            if template_fixed_remaining is not None:
+                template_fixed_remaining = max(Decimal(0), template_fixed_remaining - bid_spend)
+            if spendable_balance - min_viable_amount <= min_wallet_from_amount:
+                print(
+                    "Skipping template {}: open bids use the remaining {} balance".format(
+                        offer_template["name"], coin_from_data["ticker"]
+                    )
+                )
+                continue
+            if spendable_balance - offer_ceiling <= min_wallet_from_amount:
+                available_balance = spendable_balance - min_wallet_from_amount
+                steps = int(available_balance / min_offer_amount)
+                offer_amount = min_offer_amount * steps
+            if offer_amount <= 0 or offer_amount < min_swap_amount:
+                print(
+                    "Skipping template {}: open bids leave {} {}, below the minimum offer".format(
+                        offer_template["name"], offer_amount, coin_from_data["ticker"]
+                    )
+                )
+                continue
+            offer_data["amt_from"] = offer_amount
+            if template_fixed_remaining is not None:
+                posted = min(safety.amount(offer_amount), template_fixed_remaining)
+                if posted <= 0:
+                    print(
+                        "Skipping template {}: open bids use the remaining fixed total".format(
+                            offer_template["name"]
+                        )
+                    )
+                    continue
+                offer_data["total_to_sell"] = format(template_fixed_remaining, "f")
+                offer_data["amt_from"] = format(posted, "f")
         # Match the daemon's rate rounding and integer division in the receiving coin.
         from_places = coin_from_data["decimal_places"]
         to_places = coin_to_data["decimal_places"]
