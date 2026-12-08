@@ -264,7 +264,18 @@ def parseOfferFormData(swap_client, form_data, page_data, options={}):
 
     if have_data_entry(form_data, "step1"):
         if len(errors) == 0 and have_data_entry(form_data, "continue"):
-            page_data["step2"] = True
+            try:
+                swap_client.validateOfferAmounts(
+                    coin_from,
+                    coin_to,
+                    parsed_data["amt_from"],
+                    parsed_data["amt_to"],
+                    parsed_data["amt_bid_min"],
+                )
+            except ValueError as e:
+                errors.append(str(e))
+            else:
+                page_data["step2"] = True
         return parsed_data, errors
 
     page_data["step2"] = True

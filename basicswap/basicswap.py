@@ -4381,11 +4381,20 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         ci_from = self.ci(coin_from)
         ci_to = self.ci(coin_to)
         ensure(amount >= min_bid_amount, "amount < min_bid_amount")
-        ensure(amount >= ci_from.min_amount(), "From amount below min value for chain")
-        ensure(amount <= ci_from.max_amount(), "From amount above max value for chain")
-
-        ensure(amount_to >= ci_to.min_amount(), "To amount below min value for chain")
-        ensure(amount_to <= ci_to.max_amount(), "To amount above max value for chain")
+        for label, value, coin in (
+            ("Send amount", amount, ci_from),
+            ("Receive amount", amount_to, ci_to),
+        ):
+            minimum = coin.min_amount()
+            if value < minimum:
+                raise ValueError(
+                    f"{label} must be at least {coin.format_amount(minimum)} {coin.ticker()}."
+                )
+            maximum = coin.max_amount()
+            if value > maximum:
+                raise ValueError(
+                    f"{label} must be at most {coin.format_amount(maximum)} {coin.ticker()}."
+                )
 
     def validateXBTFundingDelay(
         self, coin_from, coin_to, lock_type, lock_value
