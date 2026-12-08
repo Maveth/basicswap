@@ -11,6 +11,18 @@ from basicswap.interface.xbt.oracle import (
 
 
 class TestXbtOracle(unittest.TestCase):
+    def test_xbt_source_priority_and_opt_out(self):
+        from basicswap.basicswap import BasicSwap
+
+        client = object.__new__(BasicSwap)
+        client.settings = {}
+        sources = [key for key, _, enabled in client.getRateSources() if enabled]
+        self.assertLess(sources.index(XBT_LIVE), sources.index(NONKYC_USDT))
+        self.assertEqual(client.nextRateSource(XBT_LIVE), NONKYC_USDT)
+        client.settings["rate_sources"] = {NONKYC_USDT: False, XBT_LIVE: False}
+        self.assertEqual(client.nextRateSource(XBT_LIVE), NONKYC_BTC)
+        self.assertFalse(client.isRateSourceEnabled(XBT_LIVE))
+
     def test_normalize_markets(self):
         now = time.time()
         for source, ticker, price, usd in (
