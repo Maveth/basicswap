@@ -311,10 +311,16 @@ def publish_reports(swap, now):
             reference = None
             if type(reference_since) is int and 0 < reference_since <= fill.settled_at:
                 reference = xbt_reference(cursor, bid_id, fill)
+            key = client.privkey
+            changes = swap.settings.get("market_per_swap_key_changes", [])
+            if role and bisect_right(changes, fill.settled_at) % 2:
+                key = hmac.digest(
+                    key, b"basicswap/report-key/v3/mainnet/" + offer_id + bid_id, "sha256"
+                )
             report = make_report(
-                client.privkey, bid_id, fill, reference, role=role, offer_id=offer_id
+                key, bid_id, fill, reference, role=role, offer_id=offer_id
             )
-            event = signEvent(client.privkey, report)
+            event = signEvent(key, report)
             try:
                 client.publishEvent(event)
             except TemporaryError:

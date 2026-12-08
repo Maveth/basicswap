@@ -2337,6 +2337,9 @@ def main():
             "zmq_server_pubkey": base64.b64encode(zmq_server_pubkey).decode("utf-8"),
         }
 
+        if chain == "mainnet":
+            settings["market_sided_fill_publish_from"] = int(time.time()) + 1
+
         wshost: str = extra_opts.get("wshost", htmlhost)
         if wshost != "none":
             settings["wshost"] = wshost
