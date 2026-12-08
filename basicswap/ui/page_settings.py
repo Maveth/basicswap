@@ -58,7 +58,14 @@ def page_settings(self, url_split, post_string):
             if have_data_entry(form_data, "apply_fill_reporting"):
                 active_tab = "general"
                 enabled = have_data_entry(form_data, "report_individual_fills")
-                swap_client.editGeneralSettings({"report_individual_fills": enabled})
+                swap_client.editGeneralSettings(
+                    {
+                        "report_individual_fills": enabled,
+                        "share_xbt_reference": have_data_entry(
+                            form_data, "share_xbt_reference"
+                        ),
+                    }
+                )
                 messages.append("Reporting preference saved.")
             elif have_data_entry(form_data, "apply_general"):
                 active_tab = "general"
@@ -639,6 +646,9 @@ def page_settings(self, url_split, post_string):
     general_settings = {
         "market_reporting_available": swap_client.chain == "mainnet",
         "report_individual_fills": type(publish_from) is int and publish_from > 0,
+        "share_xbt_reference": bool(
+            swap_client.settings.get("market_xbt_reference_from")
+        ),
         "debug": swap_client.debug,
         "debug_ui": swap_client.debug_ui,
         "log_level": "debug" if swap_client.debug_logs else "info",

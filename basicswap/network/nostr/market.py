@@ -9,7 +9,7 @@ from collections import defaultdict
 from threading import Lock
 from typing import NamedTuple
 
-from basicswap.basicswap_util import BidStates
+from basicswap.basicswap_util import BidStates, TxTypes
 from basicswap.chainparams import Coins
 from basicswap.util import TemporaryError
 
@@ -57,7 +57,7 @@ def maker_fills(cursor, since, until, after):
             "xmr": Coins.XMR,
         },
     )
-    for stamp, bid_id, source, dest, reverse, amount, other in rows:
+    for stamp, bid_id, source, dest, reverse, amount, other in rows.fetchall():
         if reverse:
             amount, other = other, amount
         if source == Coins.XBT:
@@ -73,7 +73,7 @@ def maker_fills(cursor, since, until, after):
         )
 
 
-def make_report(key: bytes, bid_id: bytes, fill: Fill) -> dict:
+def make_report(key: bytes, bid_id: bytes, fill: Fill, reference=None) -> dict:
     if fill.maker_side not in ("buy", "sell"):
         raise ValueError("A maker report requires the XBT side of the offer")
     fill_id = hmac.digest(
@@ -91,10 +91,37 @@ def make_report(key: bytes, bid_id: bytes, fill: Fill) -> dict:
                 "xbt_units": fill.base_units,
                 "quote_units": fill.quote_units,
                 "maker_side": fill.maker_side,
+                **({"xbt_reference": reference} if reference is not None else {}),
             },
             separators=(",", ":"),
         ),
     }
+
+
+def xbt_reference(cursor, bid_id, fill):
+    # XMR is always chain B. Arc is always chain A. For BTC the offer
+    # direction selects the script chain.
+    chain_a = fill.quote == "XMR" or (fill.quote == "BTC" and fill.maker_side == "sell")
+    lock = TxTypes.XMR_SWAP_A_LOCK if chain_a else TxTypes.XMR_SWAP_B_LOCK
+    spend = TxTypes.XMR_SWAP_A_LOCK_SPEND if chain_a else TxTypes.XMR_SWAP_B_LOCK_SPEND
+    row = cursor.execute(
+        """SELECT l.txid, l.vout, COALESCE(s.txid, l.spend_txid)
+           FROM transactions l LEFT JOIN transactions s
+           ON s.bid_id=l.bid_id AND s.tx_type=?
+           WHERE l.bid_id=? AND l.tx_type=?""",
+        (int(spend), bid_id, int(lock)),
+    ).fetchone()
+    if row:
+        txid, vout, claim = row
+        if (
+            isinstance(txid, bytes)
+            and len(txid) == 32
+            and type(vout) is int
+            and 0 <= vout < 2**32
+            and isinstance(claim, bytes)
+            and len(claim) == 32
+        ):
+            return {"txid": txid.hex(), "vout": vout, "spend": claim.hex()}
 
 
 def preferred(candidate, current):
@@ -182,10 +209,15 @@ def publish_reports(swap, now):
         since = swap.settings.get("market_sided_fill_publish_from")
         if type(since) is not int or not 0 < since < now:
             return
+        reference_since = swap.settings.get("market_xbt_reference_from")
         for bid_id, fill in maker_fills(
             cursor, max(since, now - HISTORY), now, client.market_cursor
         ):
-            event = signEvent(client.privkey, make_report(client.privkey, bid_id, fill))
+            reference = None
+            if type(reference_since) is int and 0 < reference_since <= fill.settled_at:
+                reference = xbt_reference(cursor, bid_id, fill)
+            report = make_report(client.privkey, bid_id, fill, reference)
+            event = signEvent(client.privkey, report)
             try:
                 client.publishEvent(event)
             except TemporaryError:
