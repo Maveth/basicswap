@@ -596,7 +596,7 @@ class NostrClient:
             filters.append(
                 {
                     "kinds": [market.KIND],
-                    "#t": [market.TOPIC],
+                    "#t": [market.TOPIC, market.PARTICIPANT_TOPIC],
                     "authors": sorted(self.market_reports.authors),
                     "since": int(time.time()) - market.HISTORY,
                 }

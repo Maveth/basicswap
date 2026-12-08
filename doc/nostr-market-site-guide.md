@@ -1,20 +1,20 @@
 # Using completed BasicSwap fills on an XBT market chart
 
-This guide targets the per-fill feed in [draft PR #5](https://github.com/connorslab/basicswap/pull/5). A read-only service can subscribe to public Nostr relays and maintain its own trade history. Start with a participating maker’s public key, readable relay URLs, and the UTC time they enabled individual reporting. Verify their key through a known channel. A collector needs no wallet or BasicSwap credentials.
+This guide targets the per-fill feed in [PR #5](https://github.com/connorslab/basicswap/pull/5). A read-only service can subscribe to public Nostr relays and maintain its own trade history. Start with a participating maker’s public key, readable relay URLs, and the UTC time they enabled individual reporting. Verify their key through a known channel. A collector needs no wallet or BasicSwap credentials.
 
 ## Subscribe to completions
 
 Use the same relays as the participating maker. Filter by kind, completion tag and the public keys you trust. Replace the example author and set `since` to the desired Unix second.
 
 ```json
-["REQ","xbt-fills",{"kinds":[30078],"#t":["basicswap-swap-complete-v2"],"authors":["<64-character lowercase hex maker key>"],"since":1799395200}]
+["REQ","xbt-fills",{"kinds":[30078],"#t":["basicswap-swap-complete-v2","basicswap-swap-complete-v3"],"authors":["<64-character lowercase hex maker key>"],"since":1799395200}]
 ```
 
 Process stored and live `EVENT` messages. `EOSE` marks the end of a relay’s initial replay. Keep listening afterward. On reconnect, overlap your stored history by seven days to pick up delayed publications. Relays can limit the number of stored results. For backfill, request smaller time ranges per maker, overlap the boundary second, and flag incomplete coverage if even one second hits a relay’s cap. Persist validated fills for charts longer than the relay or publisher retention window. Record relay errors separately from quiet trading periods.
 
 ## Verify each event
 
-Verify the canonical Nostr event ID and Schnorr signature using a Nostr library. Check that the signer is an approved maker for the settlement time. The maker reports fills on its own offers in either direction. A signature authenticates the claim. Use a maker trust policy before including reported volume in a headline.
+Verify the canonical Nostr event ID and Schnorr signature using a Nostr library. Check that the signer is an approved maker for the settlement time. A v3 reporter can be the maker or the taker. Both report the trade direction from the maker's perspective. A signature authenticates the claim. Use a maker trust policy before including reported volume in a headline.
 
 The following is **decoded example content**, suitable as a parsing fixture. Nostr carries it as a JSON string inside the signed envelope.
 
@@ -22,8 +22,8 @@ The following is **decoded example content**, suitable as a parsing fixture. Nos
 {"fill_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","settled_at":1800000010,"pair":"XBT-BTC","xbt_units":200000000,"quote_units":400000,"maker_side":"sell"}
 ```
 
-- Require kind `30078` and tags in the form `[["d","basicswap-swap-complete-v2:mainnet:<fill_id>"],["t","basicswap-swap-complete-v2"]]`. Match the 64 lowercase hex digits of the content ID to the coordinate.
-- `settled_at` and `created_at` are the same integer Unix second. This is when the maker recorded completion. The parties may have agreed on the rate earlier. Accept settled events in the current minute or hour. The BasicSwap reader accepts the trailing seven days and rejects future timestamps.
+- For v2, require kind `30078` and tags in the form `[["d","basicswap-swap-complete-v2:mainnet:<fill_id>"],["t","basicswap-swap-complete-v2"]]`. Match the 64 lowercase hex digits of the content ID to the coordinate.
+- `settled_at` and `created_at` are the same integer Unix second. This is when that participant recorded completion. The parties may have agreed on the rate earlier. Accept settled events in the current minute or hour. The BasicSwap reader accepts the trailing seven days and rejects future timestamps.
 - `pair` is `XBT-BTC`, `XBT-USDC_ARC`, or `XBT-XMR`. XBT is always the base, including when the maker sold the quote coin. Keep per-pair books. One BTC price and one USDC price have different units.
 - `maker_side` is `buy` when the maker received XBT and `sell` when the maker supplied XBT. Label this explicitly as the maker’s side. Older fills omit the field and have unknown side. Candle colors follow open and close prices independently.
 - `xbt_units` and `quote_units` are positive integers below 2^63, with 8 decimals for XBT, BTC, and BasicSwap USDC on Arc. XMR uses 12 decimals (piconero). Use a lossless JSON integer parser. Divide quote units by XBT units and divide by 10,000 for the XMR pair to get **quote per XBT**. The example is 2 XBT for 0.004 BTC, or 0.002 BTC per XBT. Keep integer amounts and decimal or rational arithmetic through aggregation.
@@ -43,11 +43,16 @@ swap, the other leg's value, the parties' independence, or a fair market price.
 
 ## Deduplicate before updating volume
 
-Use **(maker public key, fill ID)** within this feed as the storage key. Distinct fills can have identical timestamps, pairs, prices and amounts. One maker can fill the same offer several times. Each fill gets its own identifier, derived locally from the maker’s key and the private bid identifier. The default report omits transaction IDs. The optional reference identifies both XBT transactions and lets readers look up their addresses.
+For v3 require kind 30078, `reporter_role` of `maker` or `taker`, and three ordered tags. The first two have the v2 layout with the v3 topic substituted in both places. The third is `["proof","<128 hex digits>"]`. Verify this BIP340 signature with the 32-byte x-only public key in `fill_id`. Its message is the NIP-01 event ID calculated with only the first two tags, the original author and the exact signed content string. Also verify the normal Nostr signature over all three tags. This proves knowledge of a key derived from the trade identifiers. Anyone who learns both identifiers can derive that key. Neither signature proves settlement.
+
+Keep signed reports per topic, author and fill ID. Apply the NIP-01 replacement rule within that coordinate. For charts, take **one row per v3 fill ID across all authors and relays**. Prefer the maker's settlement time when both report, then sort tied reporters by public key. A taker-only row counts immediately. Recompute the old and new candle if a maker's report arrives later. Only carry a chain check across reports when their pair, amounts and maker side match. Keep conflicting economics available for investigation. A repeat of the same checked outpoint on a different fill cannot substantiate both fills.
+
+For v2 use **(maker public key, fill ID)**. Distinct fills can have identical timestamps, pairs, prices and amounts. One maker can fill the same offer several times. Each fill gets its own identifier, derived locally from the maker’s key and the private bid identifier. The default report omits transaction IDs. The optional reference identifies both XBT transactions and lets readers look up their addresses.
 
 One possible SQLite schema and upsert for **already verified** events follows. Supply `author` from the verified envelope. Key rotations should have explicit, non-overlapping effective settlement times for the old and new author. With a different signing key, the same fill can acquire a different identifier.
 
 ```sql
+-- Legacy v2 per-author storage example
 CREATE TABLE fills (
     author TEXT NOT NULL, fill_id TEXT NOT NULL, event_id TEXT NOT NULL,
     settled_at INTEGER NOT NULL, pair TEXT NOT NULL,

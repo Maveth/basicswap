@@ -270,6 +270,9 @@
     <button name="abandon_bid" type="submit" value="Abandon Bid" class="{{ btn_danger }}">Abandon Bid</button>
     {% endif %}
     {% endif %}
+    {% if data.can_resend_release %}
+    <button name="resend_lock_release" value="1" type="submit" class="{{ btn }}">Resend lock release over Nostr</button>
+    {% endif %}
     {% if data.was_received and data.can_accept_bid %}
     <button name="accept_bid" value="Accept Bid" type="submit" class="{{ btn_primary }}">Accept Bid</button>
     {% endif %}

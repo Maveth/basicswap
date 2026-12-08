@@ -658,6 +658,7 @@ class BSXNetwork:
         message_nets=None,  # None|empty -> all
         payload_version=None,
         sign_privkey: bytes = None,  # Nostr only, overrides the node key
+        nostr_only: bool = False,
     ) -> bytes:
         message_id: bytes = None
         active_networks_list, bridged_networks_list = self.expandMessageNets(
@@ -699,6 +700,20 @@ class BSXNetwork:
                 )
                 return message_id
             # Route not established or network inactive, fall through to broadcast
+
+        if nostr_only:
+            return sendNostrMsg(
+                self,
+                self.getActiveNetwork(MessageNetworks.NOSTR),
+                addr_from,
+                addr_to,
+                bytes.fromhex(payload_hex),
+                msg_valid,
+                cursor,
+                timestamp,
+                deterministic,
+                sign_privkey=sign_privkey,
+            )
 
         # Message routes work only with simplex messages for now.
         message_route = self.getMessageRoute(1, addr_from, addr_to, cursor=cursor)
