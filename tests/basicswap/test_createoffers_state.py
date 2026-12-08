@@ -141,25 +141,32 @@ class PrebidDoesNotHideOfferTest(unittest.TestCase):
         template.update(extra)
         return template
 
-    def _run(self, api, template, state, balance="20"):
+    def _book_offer(self, name="cheap", rate="100", amount_from="0.01"):
+        return dict(offer_id=name, addr_from="peer", rate=rate, amount_from=amount_from,
+                    amount_negotiable=True, min_bid_amount="0.001", auto_accept_type=1)
+
+    def _run(self, api, template, state, balance="20", coins=None):
         config = dict(
             offers=[template], fee_reserve_mult=1,
             min_seconds_between_offers=1, max_seconds_between_offers=1,
         )
         with (
-            patch.dict(createoffers.coins_map, self._coins()),
+            patch.dict(createoffers.coins_map, coins or self._coins()),
             patch.object(createoffers, "read_json_api", api),
             patch.object(createoffers, "get_wallet_info", return_value={"balance": balance}),
             patch.object(createoffers, "get_fee_reserve", return_value=0.01),
             patch.object(createoffers, "submit", side_effect=lambda *args: args[3] + "-id") as submit,
             patch.object(createoffers, "finish_submission"),
+            patch.object(createoffers, "write_state"),
         ):
-            createoffers.process_offers(SimpleNamespace(debug=False), config, state)
+            createoffers.process_offers(SimpleNamespace(debug=False, statefile="unused"), config, state)
         return submit
 
-    def _api(self, book, bids=None):
+    def _api(self, book, bids=None, sent_ids=()):
         def api(endpoint, data=None):
-            if endpoint in ("sentoffers", "sentbids"):
+            if endpoint == "sentbids":
+                return [{"bid_id": bid_id} for bid_id in sent_ids]
+            if endpoint == "sentoffers":
                 return []
             if endpoint == "offers":
                 return list(book) if (data or {}).get("offset", 0) == 0 else []
@@ -176,21 +183,30 @@ class PrebidDoesNotHideOfferTest(unittest.TestCase):
 
     def test_open_prebid_still_posts_when_balance_remains(self):
         state = {"prebids": {"maker": [{"bid_id": "open"}]}}
-        bids = {"open": {"bid_state_ind": 9, "amt_to": "2.5", "expired_at": 0}}
-        submit = self._run(self._api([], bids), self._template(), state)
+        bids = {"open": dict(bid_state_ind=9, amt_to="4", amt_from="0.04",
+                             coin_to="USDC", coin_from="XBT", offer_id="old", expired_at=0)}
+        submit = self._run(self._api([], bids, ["open"]), self._template(), state, balance="7")
         endpoints = [call.args[3] for call in submit.call_args_list]
         self.assertEqual(endpoints, ["offers/new"])
-        self.assertEqual(submit.call_args.args[-1]["amt_from"], 5)
+        self.assertEqual(submit.call_args.args[-1]["amt_from"], 2)
+
+    def test_unlisted_open_prebid_waits_for_reservation(self):
+        state = {"prebids": {"maker": [{"bid_id": "open"}]}}
+        bids = {"open": {"bid_state_ind": 9, "expired_at": 0}}
+        self._run(self._api([], bids), self._template(), state).assert_not_called()
+
+    def test_limited_templates_wait_for_an_existing_prebid(self):
+        for mode in ("fixed_total", "one_time", "legacy"):
+            with self.subTest(mode=mode):
+                state = {"prebids": {"maker": [{"bid_id": "open"}]}}
+                bids = {"open": dict(bid_state_ind=9, amt_to="4", amt_from="0.04",
+                                     coin_to="USDC", coin_from="XBT", offer_id="old", expired_at=0)}
+                template = self._template(offer_mode=mode, total_to_sell=5)
+                self._run(self._api([], bids, ["open"]), template, state).assert_not_called()
 
     def test_in_range_offers_are_all_taken_then_the_offer_is_posted(self):
-        book = [
-            dict(offer_id="cheap-a", addr_from="peer", rate="100", amount_from="0.01",
-                 amount_negotiable=True, min_bid_amount="0.001", auto_accept_type=1),
-            dict(offer_id="cheap-b", addr_from="peer", rate="110", amount_from="0.01",
-                 amount_negotiable=True, min_bid_amount="0.001", auto_accept_type=1),
-            dict(offer_id="dear", addr_from="peer", rate="1000", amount_from="0.01",
-                 amount_negotiable=True, min_bid_amount="0.001", auto_accept_type=1),
-        ]
+        book = [self._book_offer("cheap-a"), self._book_offer("cheap-b", "110"),
+                self._book_offer("dear", "1000")]
         template = self._template(attempt_bids_first=True, max_bid_percentage=100,
                                   bid_strategy="balanced")
         submit = self._run(self._api(book), template, {})
@@ -205,6 +221,53 @@ class PrebidDoesNotHideOfferTest(unittest.TestCase):
         bids = {"bad": {"bid_state_ind": int(createoffers.BidStates.BID_ERROR), "amt_to": "1"}}
         submit = self._run(self._api([], bids), self._template(), state)
         submit.assert_not_called()
+
+    def test_limited_templates_take_at_most_one_bid_per_pass(self):
+        book = [self._book_offer("first"), self._book_offer("second")]
+        for mode in ("fixed_total", "one_time", "legacy"):
+            with self.subTest(mode=mode):
+                template = self._template(offer_mode=mode, total_to_sell=5, attempt_bids_first=True)
+                submit = self._run(self._api(book), template, {})
+                submit.assert_called_once()
+                self.assertEqual(submit.call_args.args[3], "bids/new")
+
+    def test_prebid_preserves_pair_cap(self):
+        coins = self._coins()
+        coins["XBT"]["max_amount"] = "0.04"
+        book = [self._book_offer()]
+        template = self._template(amount=10, attempt_bids_first=True)
+        submit = self._run(self._api(book), template, {}, balance="10.2", coins=coins)
+        self.assertEqual([c.args[3] for c in submit.call_args_list], ["bids/new", "offers/new"])
+        self.assertEqual(submit.call_args.args[-1]["amt_from"], 4)
+
+    def test_prebid_leaves_too_little_for_minimum_offer(self):
+        book = [self._book_offer()]
+        template = self._template(attempt_bids_first=True, min_swap_amount=5)
+        submit = self._run(self._api(book), template, {}, balance="5.2")
+        submit.assert_called_once()
+        self.assertEqual(submit.call_args.args[3], "bids/new")
+
+    def test_settled_prebid_counts_towards_template_limit(self):
+        bids = {"filled": {"bid_state_ind": createoffers.BidStates.SWAP_COMPLETED, "amt_to": "4"}}
+        for mode in ("fixed_total", "one_time"):
+            with self.subTest(mode=mode):
+                state = {"prebids": {"maker": [{"bid_id": "filled"}]}}
+                template = self._template(offer_mode=mode, total_to_sell=5)
+                submit = self._run(self._api([], bids), template, state)
+                if mode == "one_time":
+                    submit.assert_not_called()
+                else:
+                    submit.assert_called_once()
+                    self.assertEqual(submit.call_args.args[3], "offers/new")
+                    self.assertEqual(submit.call_args.args[-1]["total_to_sell"], "1")
+                    self.assertEqual(submit.call_args.args[-1]["amt_from"], "1.0")
+
+    def test_prebid_fee_counts_towards_allowance(self):
+        template = self._template(attempt_bids_first=True, max_bid_percentage=20)
+        submit = self._run(self._api([self._book_offer()]), template, {})
+        self.assertEqual([c.args[3] for c in submit.call_args_list], ["bids/new", "offers/new"])
+        # 1 USDC allowance at 100 USDC/XBT leaves 0.99 USDC after the fee.
+        self.assertEqual(submit.call_args_list[0].args[-1]["amount_from"], "0.0099")
 
 
 if __name__ == "__main__":
