@@ -227,7 +227,7 @@ class PrebidDoesNotHideOfferTest(unittest.TestCase):
             "coin_to": "XBT", "amount_from": "5",
         }
 
-        def run(expired_at):
+        def run(expired_at, balance="5", revoke=True):
             sent = [dict(held, expired_at=expired_at)]
 
             def api(endpoint, data=None):
@@ -235,11 +235,33 @@ class PrebidDoesNotHideOfferTest(unittest.TestCase):
                     return sent if (data or {}).get("offset", 0) == 0 else []
                 return self._api([])(endpoint, data)
 
-            return self._run(api, self._template(), state)
+            with patch.object(createoffers, "revoke_offer", return_value=revoke) as revoked:
+                submit = self._run(api, self._template(), state, balance=balance)
+            return submit, revoked
 
-        self.assertEqual(run(now + 1000).call_count, 0)
-        renewed = run(now + 30)
+        kept, revoked = run(now + 1000)
+        self.assertEqual(kept.call_count, 0)
+        revoked.assert_not_called()
+        renewed, revoked = run(now + 30, balance="5")
         self.assertEqual([c.args[3] for c in renewed.call_args_list], ["offers/new"])
+        self.assertEqual(revoked.call_args.args[0], "live")
+        blocked, revoked = run(now + 30, balance="5", revoke=False)
+        self.assertEqual(blocked.call_count, 0)
+        self.assertEqual(revoked.call_args.args[0], "live")
+
+    def test_refused_submission_does_not_pause_the_worker(self):
+        fd, path = __import__("tempfile").mkstemp()
+        os.close(fd)
+        args = SimpleNamespace(statefile=path)
+        state = {}
+        try:
+            with patch.object(createoffers, "read_json_api", return_value={"error": "KeyError: 21"}):
+                with self.assertRaises(ValueError) as caught:
+                    createoffers.submit(args, state, {"id": "maker"}, "offers/new", {})
+            self.assertIn("KeyError: 21", str(caught.exception))
+            self.assertNotIn("pending_action", state)
+        finally:
+            os.remove(path)
 
     def test_every_uncovered_template_posts_in_one_pass(self):
         now = int(__import__("time").time())

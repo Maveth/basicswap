@@ -134,8 +134,8 @@ def get_fee_reserve(coin_from_id, coin_to_id, amount, multiplier):
     return _fee_reserve_cache[key]
 
 
-# Post the next offer while the current one still has this long to run, so a
-# pair does not go dark between expiry and the following pass.
+# Revoke an offer this many seconds before it expires, then post the
+# replacement in the same pass. One listing per template.
 OFFER_RENEW_BEFORE: int = 180
 
 DEFAULT_CONFIG_FILE: str = "createoffers.json"
@@ -588,16 +588,34 @@ def submit(args, state, template, endpoint, payload):
             if fp.read() != args.config_snapshot:
                 finish_submission(args, state)
                 raise ValueError("Template settings changed before submission")
-    response = read_json_api(endpoint, payload)
-    if (endpoint == "offers/new" and isinstance(response, dict)
-            and response.get("code") == "invalid_offer_amount" and "offer_id" not in response):
-        finish_submission(args, state)
-        raise ValueError(response["error"])
     key = "offer_id" if endpoint == "offers/new" else "bid_id"
+    try:
+        response = read_json_api(endpoint, payload)
+    except urllib.error.HTTPError as exc:
+        response = _rejected_body(exc)
+        if response is None:
+            raise
+    if isinstance(response, dict) and response.get("error") and not response.get(key):
+        # The node refused the request. Nothing was created, so the worker can
+        # move on to the next template instead of pausing every pair.
+        finish_submission(args, state)
+        raise ValueError(str(response["error"]))
     if not isinstance(response, dict) or not response.get(key):
         raise ValueError(f"{endpoint} outcome uncertain. Check the order book before retrying.")
     # Caller records the ID and clears the intent in the same durable write.
     return response[key]
+
+
+def _rejected_body(exc):
+    try:
+        raw = exc.read()
+    except Exception:
+        return None
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def finish_submission(args, state):
@@ -899,15 +917,19 @@ def process_offers(args, config, script_state) -> None:
             matching_sent_offers = matching_sent_offers[:1]
 
         now_ts = int(time.time())
-        newest_left = None
         if matching_sent_offers:
             newest = max(matching_sent_offers, key=lambda item: item.get("created_at", 0))
             newest_left = int(newest.get("expired_at") or 0) - now_ts
-        # One live offer is enough until it is close to expiry. Then post the
-        # replacement while the old one is still up, if the wallet can cover both.
-        needs_offer = offers_found == 0 or newest_left is None or newest_left < OFFER_RENEW_BEFORE
-        if not needs_offer:
-            continue
+            if newest_left >= OFFER_RENEW_BEFORE:
+                continue
+            # Replace the expiring listing. Revoke it first so two offers for
+            # the same template are never on the book together. A swap already
+            # negotiating on it keeps that offer.
+            if not revoke_offer(newest["offer_id"], args, refuse_if_negotiating=True):
+                continue
+            sent_offers = [
+                row for row in sent_offers if row.get("offer_id") != newest["offer_id"]
+            ]
 
         try:
             max_offer_amount: float = float(offer_template["amount"])
