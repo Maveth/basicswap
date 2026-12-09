@@ -770,7 +770,7 @@
      <input type="checkbox" name="report_individual_fills" value="true" aria-describedby="market-reporting-help"{% if general_settings.report_individual_fills %} checked{% endif %}>
      Publish completed swaps from my offers (maker)
     </label>
-    <p id="market-reporting-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Public Nostr reports include the pair, amounts, maker direction, settlement time and fill ID for XBT/BTC, XBT/USDC (Arc) and XBT/XMR. Enabled on new mainnet installations. Turn this off to stop all new reports.</p>
+    <p id="market-reporting-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Public Nostr reports include the pair, amounts, maker direction, settlement time and fill ID for XBT/BTC, XBT/USDC (Arc) and XBT/XMR. All four options are enabled on new mainnet installations. Upgrades keep your choices. Turn this off to stop all new reports.</p>
     <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
      <input type="checkbox" name="report_taker_fills" value="true" aria-describedby="market-participant-help"{% if general_settings.report_taker_fills %} checked{% endif %}>
      Also publish swaps from offers I take (taker)

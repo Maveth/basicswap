@@ -1,6 +1,6 @@
 # Reporting completed XBT swaps over Nostr
 
-Open **Settings → General**, choose your reporting preferences and click **Save reporting preference**. Changes apply to future settlements. New mainnet installations enable maker reporting only. Upgrades preserve existing preferences, including disabled reporting.
+Open **Settings → General**, choose your reporting preferences and click **Save reporting preference**. Changes apply to future settlements. New mainnet installations enable maker and taker reports, per-swap reporting keys for compatible v3 swaps, and XBT transaction references for amount matching. Upgrades preserve existing preferences, including disabled reporting.
 
 | Option | What becomes public |
 | --- | --- |

@@ -2318,7 +2318,11 @@ def main():
         }
 
         if chain == "mainnet":
-            settings["market_sided_fill_publish_from"] = int(time.time()) + 1
+            report_from = int(time.time()) + 1
+            settings["market_sided_fill_publish_from"] = report_from
+            settings["market_taker_from"] = report_from
+            settings["market_xbt_reference_from"] = report_from
+            settings["market_per_swap_key_changes"] = [report_from]
 
         wshost: str = extra_opts.get("wshost", htmlhost)
         if wshost != "none":
