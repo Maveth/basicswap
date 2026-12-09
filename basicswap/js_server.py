@@ -36,6 +36,7 @@ from .chainparams import (
     Coins,
     chainparams,
     Fiat,
+    coin_ticker_names,
     getCoinIdFromTicker,
     getCoinIdFromName,
 )
@@ -139,6 +140,7 @@ def js_coins(self, url_split, post_string, is_json) -> bytes:
         entry = {
             "id": int(coin),
             "ticker": coin_chainparams["ticker"],
+            "tickers": coin_ticker_names(coin),
             "name": getCoinName(coin),
             "active": coin_active,
             "decimal_places": decimal_places,
@@ -211,6 +213,7 @@ def js_walletbalances(self, url_split, post_string, is_json) -> bytes:
                     "balance": balance,
                     "pending": pending,
                     "ticker": chainparams[k]["ticker"],
+                    "tickers": coin_ticker_names(k),
                     "symbol": ci.display_ticker(),
                     "connection_type": v["connection_type"],
                     "have_data": have_data,

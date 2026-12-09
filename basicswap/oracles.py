@@ -72,7 +72,7 @@ def getExchangeName(coin_id: int, exchange_name: str):
     elif coin_id == Coins.LTC_MWEB:
         use_coinid = Coins.LTC
 
-    return chainparams[use_coinid]["rate_ids"].get(exchange_name)
+    return chainparams[use_coinid].get("rate_ids", {}).get(exchange_name)
 
 
 def fetchCoinGeckoRates(
