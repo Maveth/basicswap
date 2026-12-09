@@ -14580,7 +14580,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     b_lock_tx_id = ci_to.getTxid(b_lock_tx)
                 else:
                     try:
-                        self._refuse_shared_replay(coin_to, b_lock_tx, coin_from)
+                        self._refuse_shared_replay(ci_to.coin_type(), b_lock_tx, ci_from.coin_type())
                         published = ci_to.publishTx(b_lock_tx)
                     except Exception as e:
                         if not ci_to.isTxExistsError(str(e)):
