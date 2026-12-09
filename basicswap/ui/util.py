@@ -177,10 +177,10 @@ def listBidActions():
     return rv
 
 
-def describeEvmXmrState(bid, offer, evm_swap, ci_from, ci_to) -> str:
+def describeEvmXmrState(bid, offer, evm_swap, from_ticker, to_ticker) -> str:
     evm_is_from: bool = Coins(offer.coin_from) in evm_contract_coins
-    evm: str = (ci_from if evm_is_from else ci_to).ticker()
-    xmr: str = (ci_to if evm_is_from else ci_from).ticker()
+    evm = from_ticker if evm_is_from else to_ticker
+    xmr = to_ticker if evm_is_from else from_ticker
     state = bid.state
     if state == BidStates.BID_ACCEPTED:
         return f"Bid accepted, waiting for the {evm} lock"
@@ -215,7 +215,7 @@ def addEvmXmrSwapData(
     evm_is_from: bool = Coins(offer.coin_from) in evm_contract_coins
     ci_evm = swap_client.ci(Coins(offer.coin_from if evm_is_from else offer.coin_to))
     ci_xmr = swap_client.ci(Coins(offer.coin_to if evm_is_from else offer.coin_from))
-    evm: str = ci_evm.ticker()
+    evm = data["ticker_from" if evm_is_from else "ticker_to"]
     data["evm_xmr_swap"] = True
     data["coin_a_lock_refund_tx_est_final"] = "None"
     if evm_swap is None:
@@ -322,7 +322,7 @@ def describeBid(
         ci_leader, ci_follower = ci_to, ci_from
 
     def bid_ticker(ci):
-        if not for_api and ci.coin_type() == Coins.BTCB2:
+        if not for_api and "display_ticker" in chainparams[ci.coin_type()]:
             return ci.display_ticker()
         return ci.ticker()
 
@@ -393,7 +393,9 @@ def describeBid(
         elif bid.state == BidStates.BID_ERROR:
             state_description = "Bid error"
     elif offer.swap_type == SwapTypes.EVM_XMR_SWAP and (
-        evm_description := describeEvmXmrState(bid, offer, xmr_swap, ci_from, ci_to)
+        evm_description := describeEvmXmrState(
+            bid, offer, xmr_swap, from_ticker, to_ticker
+        )
     ):
         state_description = evm_description
     elif offer.swap_type in (SwapTypes.XMR_SWAP, SwapTypes.EVM_XMR_SWAP):
