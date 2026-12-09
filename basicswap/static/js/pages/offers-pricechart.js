@@ -1,6 +1,12 @@
 const chartConfig = window.config.chartConfig;
 const coins = window.config.coins;
 
+// XBT is the placeholder market name. The coin on this page is XBT_B2.
+function isXbtCoin(symbol) {
+  const name = String(symbol || '').toUpperCase();
+  return name === 'XBT' || name === 'XBT_B2';
+}
+
 const logger = {
   log: (message) => console.log(`[AppLog] ${new Date().toISOString()}: ${message}`),
   warn: (message) => console.warn(`[AppWarn] ${new Date().toISOString()}: ${message}`),
@@ -86,16 +92,18 @@ const api = {
 
             // The XBT chart uses USD observations. A change quoted in BTC would
             // describe a different market from the dollar price on this card.
-            if (transformedData.xbt) {
+            const xbtCard = transformedData.xbt_b2 || transformedData.xbt;
+            if (xbtCard) {
                 try {
-                    const history = await Api.fetchHistoricalData(['XBT'], 'day');
-                    const first = history.XBT?.[0];
+                    const history = await Api.fetchHistoricalData(['XBT_B2'], 'day');
+                    const series = history.XBT_B2 || history.XBT;
+                    const first = series?.[0];
                     const age = first ? Date.now() - first[0] : 0;
                     // XBT.live samples about every 15 minutes. A partial day
                     // (e.g. after a feed outage) cannot describe a 24h change.
                     if (first?.[1] > 0 && Math.abs(age - 86400000) <= 1800000) {
-                        const spot = transformedData.xbt.current_price;
-                        transformedData.xbt.price_change_percentage_24h = (spot / first[1] - 1) * 100;
+                        const spot = xbtCard.current_price;
+                        xbtCard.price_change_percentage_24h = (spot / first[1] - 1) * 100;
                     }
                 } catch (error) {
                     logger.warn('XBT 24-hour price history unavailable:', error.message);
@@ -126,7 +134,7 @@ const api = {
                 if (Array.isArray(historicalData[coin]) && historicalData[coin].length >= 2) {
                     results[coin] = historicalData[coin];
 
-                    const cacheKey = coin === 'XBT' ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
+                    const cacheKey = isXbtCoin(coin) ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
                     CacheManager.set(cacheKey, historicalData[coin], 'historical');
                 }
             });
@@ -136,7 +144,7 @@ const api = {
             console.error('Error fetching historical data:', error);
 
             for (const coin of coinSymbols) {
-                const cacheKey = coin === 'XBT' ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
+                const cacheKey = isXbtCoin(coin) ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
                 const cachedData = CacheManager.get(cacheKey);
                 if (cachedData) {
                     results[coin] = cachedData.value;
@@ -339,7 +347,7 @@ const ui = {
   },
 
   setActiveContainer: (containerId) => {
-    const containerIds = ['btc', 'xmr', 'part', 'pivx', 'firo', 'dash', 'ltc', 'doge', 'eth', 'dcr', 'nmc', 'zano', 'wow', 'bch'].map(id => `${id}-container`);
+    const containerIds = ['btc', 'xbt_b2', 'xbt', 'xmr', 'part', 'pivx', 'firo', 'dash', 'ltc', 'doge', 'eth', 'dcr', 'nmc', 'zano', 'wow', 'bch'].map(id => `${id}-container`);
     containerIds.forEach(id => {
       const container = document.getElementById(id);
       if (container) {
@@ -692,7 +700,7 @@ destroyChart: function() {
       }
 
       rawDataPoints.sort((a, b) => a.time - b.time);
-      if (coinSymbol === 'XBT') {
+      if (isXbtCoin(coinSymbol)) {
         // Cached feed data can age out of the requested window. Keep original timestamps.
         const now = Date.now();
         const days = chartConfig.resolutions[window.config.currentResolution].days;
@@ -792,7 +800,7 @@ destroyChart: function() {
     this.currentRange = selectedRange;
     const source = document.getElementById('xbt-history-source');
     const coverage = document.getElementById('xbt-history-coverage');
-    if (source) source.hidden = coinSymbol !== 'XBT';
+    if (source) source.hidden = !isXbtCoin(coinSymbol);
     if (coverage) coverage.textContent = '';
     try {
       if (!chartModule.chart) {
@@ -809,7 +817,7 @@ destroyChart: function() {
         chartModule.showChartLoader();
       }
       chartModule.loadStartTime = Date.now();
-      const cacheKey = coinSymbol === 'XBT' ? `chartData_XBT_volume_v2_${selectedRange}` : `chartData_${coinSymbol}_${selectedRange}`;
+      const cacheKey = isXbtCoin(coinSymbol) ? `chartData_XBT_volume_v2_${selectedRange}` : `chartData_${coinSymbol}_${selectedRange}`;
       const cachedData = !forceRefresh ? CacheManager.get(cacheKey) : null;
       let data;
       if (cachedData && Object.keys(cachedData.value).length > 0) {
@@ -834,7 +842,7 @@ destroyChart: function() {
 
       const chartData = chartModule.prepareChartData(coinSymbol, data);
       if (chartData.length > 0 && chartModule.chart) {
-        if (coinSymbol === 'XBT' && coverage) {
+        if (isXbtCoin(coinSymbol) && coverage) {
           const date = p => new Date(p.x).toISOString().slice(0, 10);
           const hours = chartData.filter(p => p.volume).length;
           coverage.textContent = `Hours with swap data in this range: ${hours}. Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;

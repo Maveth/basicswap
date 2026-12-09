@@ -16,6 +16,8 @@ params = {
     "display_name": "Bitcoin Blake2b",
     "ticker": "XBT_B2",
     "display_ticker": "XBT",
+    # XBT is only a placeholder. Markets and older callers still say XBT.
+    # Those quotes are stored on this coin. The code name is XBT_B2.
     "ticker_alias": ["XBT"],
     "core_binname": "bitcoind",
     "cli_binname": "bitcoin-cli",
