@@ -41,7 +41,9 @@ from basicswap.basicswap_util import (
 from basicswap.chainparams import (
     Coins,
     btcb2_swap_coins,
+    getCoinIdFromTicker,
 )
+from basicswap.oracles import getExchangeName
 from basicswap.protocols import evm_xmr_swap_1
 from basicswap.offer_tracking import (
     OfferTrackingModes,

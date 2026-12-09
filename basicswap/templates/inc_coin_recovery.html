@@ -5,14 +5,14 @@
     <summary class="cursor-pointer font-semibold text-lg text-gray-900 dark:text-white">Recover a deposit sent to the wrong wallet</summary>
     <div id="recovery-start" class="space-y-3 mt-3">
       {% if recovery.broadcast %}
-        <p role="status">Recovery sent. Your {{ w.ticker }} wallet will show the deposit after confirmation.</p>
+        <p role="status">Recovery sent. Your {{ w.symbol }} wallet will show the deposit after confirmation.</p>
         <p class="text-sm break-all">Transaction ID &middot; {{ recovery.broadcast }}</p>
       {% elif recovery.preview %}
-        <h3 class="font-semibold">Review your {{ w.ticker }} recovery</h3>
+        <h3 class="font-semibold">Review your {{ w.symbol }} recovery</h3>
         <dl class="space-y-2">
-          <div><dt>Deposit</dt><dd>{{ recovery.preview.amount }} {{ w.ticker }}</dd></div>
-          <div><dt>Network fee</dt><dd>{{ recovery.preview.fee }} {{ w.ticker }}</dd></div>
-          <div><dt>Your wallet receives</dt><dd class="font-semibold">{{ recovery.preview.net }} {{ w.ticker }}</dd></div>
+          <div><dt>Deposit</dt><dd>{{ recovery.preview.amount }} {{ w.symbol }}</dd></div>
+          <div><dt>Network fee</dt><dd>{{ recovery.preview.fee }} {{ w.symbol }}</dd></div>
+          <div><dt>Your wallet receives</dt><dd class="font-semibold">{{ recovery.preview.net }} {{ w.symbol }}</dd></div>
           <div><dt>Your receiving address</dt><dd class="break-all font-mono">{{ recovery.preview.destination }}</dd></div>
         </dl>
         <details><summary class="cursor-pointer underline">View original transaction output</summary><p class="break-all font-mono text-sm">{{ recovery.preview.outpoint }}</p></details>
@@ -21,11 +21,11 @@
           <input type="hidden" name="recovery_outpoint" value="{{ recovery.preview.outpoint }}">
           <input type="hidden" name="recovery_destination" value="{{ recovery.preview.destination }}">
           <input type="hidden" name="recovery_id" value="{{ recovery.preview.id }}">
-          <button class="{{ primary }}" name="recovery_action" value="recover">Confirm and send to my {{ w.ticker }} wallet</button>
+          <button class="{{ primary }}" name="recovery_action" value="recover">Confirm and send to my {{ w.symbol }} wallet</button>
           <a class="ml-3 underline" href="/wallet/{{ w.ticker }}#recovery-start">Cancel</a>
         </form>
       {% else %}
-        <p>Use this if you sent {{ w.ticker }} to a deposit address for {{ recovery_peer }} from this BasicSwap installation.
+        <p>Use this if you sent {{ w.symbol }} to a deposit address for {{ recovery_peer }} from this BasicSwap installation.
           <a class="underline" href="/wallet/{{ recovery_peer }}#recovery-start">Sent {{ recovery_peer }} instead?</a>
         </p>
         <p class="text-sm">If the deposit exists on both chains, recover the XBT first and wait for it to confirm.</p>
@@ -34,7 +34,7 @@
           <form method="post" action="#deposit-recovery" class="space-y-2">
             <input type="hidden" name="formid" value="{{ form_id }}">
             <button class="{{ primary }}" name="recovery_action" value="find">Check my current {{ recovery_peer }} address</button>
-            <p class="text-sm">Checks one address with your {{ w.ticker }} Electrum server. You review the fee before sending.</p>
+            <p class="text-sm">Checks one address with your {{ w.symbol }} Electrum server. You review the fee before sending.</p>
           </form>
           {% if recovery.matches is defined %}
             {% if recovery.matches %}
@@ -45,7 +45,7 @@
                     <form method="post" action="#deposit-recovery" class="space-y-1">
                       <input type="hidden" name="formid" value="{{ form_id }}">
                       <input type="hidden" name="recovery_outpoint" value="{{ candidate.outpoint }}">
-                      <button class="font-semibold underline" name="recovery_action" value="preview">Review {{ candidate.amount }} {{ w.ticker }}</button>
+                      <button class="font-semibold underline" name="recovery_action" value="preview">Review {{ candidate.amount }} {{ w.symbol }}</button>
                       <p class="break-all text-sm">Transaction output &middot; {{ candidate.outpoint }}</p>
                     </form>
                   </li>
