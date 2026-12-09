@@ -18121,6 +18121,10 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
         try:
             walletinfo = ci.getWalletInfo()
+            if coin == Coins.BTCB2 and walletinfo.get("syncing"):
+                # XBT classifies mining rewards during its Electrum balance scan.
+                # A pending scan has no spendable balance to quote to the AMM.
+                return {"balance_pending": True, "connection_type": "electrum"}
             rv = {
                 "deposit_address": self.getCachedAddressForCoin(coin),
                 "balance": ci.format_amount(walletinfo["balance"], conv_int=True, r=-1),
@@ -18258,7 +18262,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 self.addWalletInfoRecord(coin, 0, bi)
 
             wi = self.getWalletInfo(coin)
-            if wi:
+            if wi and not wi.get("balance_pending"):
                 self.addWalletInfoRecord(coin, 1, wi)
                 updated = True
 

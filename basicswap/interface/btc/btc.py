@@ -1148,11 +1148,17 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
         total_immature_sats = 0
         total_confirmed_sats = 0
         total_unconfirmed_sats = 0
+        if self.coin_type() == Coins.BTCB2 and getattr(
+            self, "_cached_wallet_info", None
+        ) is None:
+            funded_only = False
         addresses = wm.getAllAddresses(
             self.coin_type(),
             funded_only=funded_only,
             watch_only_require_key=True,
         )
+        if self.coin_type() == Coins.BTCB2 and not addresses:
+            raise TemporaryError("Waiting for XBT wallet addresses")
         if addresses:
             detailed_balances = self._backend.getDetailedBalance(addresses)
             for bal_info in detailed_balances.values():
