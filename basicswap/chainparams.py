@@ -5,6 +5,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file LICENSE or http://www.opensource.org/licenses/mit-license.php.
 
+import logging
 from enum import IntEnum
 
 from basicswap.interface.part.chainparams import params as part_params
@@ -90,12 +91,16 @@ chainparams = {
 
 name_map = {}
 ticker_map = {}
+ticker_alias_map = {}
 variant_ticker_map = {}
+_ticker_alias_warned = set()
 
 
 for c, params in chainparams.items():
     name_map[params["name"].lower()] = c
     ticker_map[params["ticker"].lower()] = c
+    for alias in params.get("ticker_alias", ()):
+        ticker_alias_map[alias.lower()] = (c, params["ticker"])
 
 # Add coin variants, eg: LTC_MWEB, PART_ANON
 for c in Coins:
@@ -109,9 +114,20 @@ def getCoinIdFromTicker(ticker: str, inc_variant: bool = False) -> str:
     try:
         if inc_variant and lc_ticker in variant_ticker_map:
             return variant_ticker_map[lc_ticker]
-        return ticker_map[lc_ticker]
+        if lc_ticker in ticker_map:
+            return ticker_map[lc_ticker]
+        coin_id, code_ticker = ticker_alias_map[lc_ticker]
     except Exception:
         raise ValueError(f"Unknown coin {ticker}")
+    if lc_ticker not in _ticker_alias_warned:
+        _ticker_alias_warned.add(lc_ticker)
+        logging.getLogger("basicswap").warning(
+            "Ticker %s is accepted for coin %s. The code ticker is %s.",
+            ticker,
+            coin_id.name,
+            code_ticker,
+        )
+    return coin_id
 
 
 def getCoinIdFromName(name: str, inc_variant: bool = False) -> Coins:

@@ -336,6 +336,12 @@ class TestBitcoinBlake2b(unittest.TestCase):
 
         self.assertEqual(params["ticker"], "XBT_B2")
         self.assertEqual(params["display_ticker"], "XBT")
+        from basicswap.chainparams import getCoinIdFromTicker
+
+        self.assertEqual(getCoinIdFromTicker("XBT_B2"), Coins.XBT)
+        with self.assertLogs("basicswap", level="WARNING") as logs:
+            self.assertEqual(getCoinIdFromTicker("XBT"), Coins.XBT)
+        self.assertIn("code ticker is XBT_B2", logs.output[0])
         self.assertEqual(self.ci.display_ticker(), "XBT")
         self.assertEqual(self.ci.ticker_mainnet(), "XBT_B2")
         self.assertEqual(HeaderNet.offset(None, 10), 10 * HEADER_SIZE)

@@ -16,6 +16,7 @@ params = {
     "display_name": "Bitcoin Blake2b",
     "ticker": "XBT_B2",
     "display_ticker": "XBT",
+    "ticker_alias": ["XBT"],
     "core_binname": "bitcoind",
     "cli_binname": "bitcoin-cli",
     "electrum_per_chain_name": True,
