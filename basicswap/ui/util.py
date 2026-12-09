@@ -321,6 +321,14 @@ def describeBid(
     ):
         ci_leader, ci_follower = ci_to, ci_from
 
+    def bid_ticker(ci):
+        if not for_api and ci.coin_type() == Coins.BTCB2:
+            return ci.display_ticker()
+        return ci.ticker()
+
+    from_ticker, to_ticker = bid_ticker(ci_from), bid_ticker(ci_to)
+    leader_ticker, follower_ticker = bid_ticker(ci_leader), bid_ticker(ci_follower)
+
     bid_amount: int = bid.amount
     bid_amount_to: int = bid.amount_to
     bid_rate: int = offer.rate if bid.rate is None else bid.rate
@@ -348,20 +356,20 @@ def describeBid(
         elif bid.state == BidStates.SWAP_INITIATED:
             state_description = (
                 "Waiting for participate txn to be confirmed in {} chain".format(
-                    ci_follower.ticker()
+                    follower_ticker
                 )
             )
         elif bid.state == BidStates.SWAP_PARTICIPATING:
             if bid.was_sent:
                 state_description = (
                     "Waiting for participate txn to be spent in {} chain".format(
-                        ci_follower.ticker()
+                        follower_ticker
                     )
                 )
             else:
                 state_description = (
                     "Waiting for initiate txn to be spent in {} chain".format(
-                        ci_leader.ticker()
+                        leader_ticker
                     )
                 )
         elif bid.state == BidStates.SWAP_COMPLETED:
@@ -409,32 +417,32 @@ def describeBid(
             elif last_state == BidStates.BID_RECEIVING_ACC:
                 state_description = "Pausing briefly before responding to accepted bid"
             elif last_state == BidStates.XMR_SWAP_SCRIPT_TX_REDEEMED:
-                state_description = f"Pausing briefly before spending from {ci_follower.ticker()} lock tx"
+                state_description = f"Pausing briefly before spending from {follower_ticker} lock tx"
             elif last_state == BidStates.BID_ACCEPTED:
                 state_description = (
-                    f"Pausing briefly before sending {ci_leader.ticker()} lock tx"
+                    f"Pausing briefly before sending {leader_ticker} lock tx"
                 )
             else:
                 state_description = "Pausing briefly before next automated action"
         elif bid.state == BidStates.XMR_SWAP_MSG_SCRIPT_LOCK_TX_SIGS:
-            state_description = f"Exchanged lock tx signatures, waiting for {ci_leader.ticker()} lock tx"
+            state_description = f"Exchanged lock tx signatures, waiting for {leader_ticker} lock tx"
         elif bid.state == BidStates.XMR_SWAP_MSG_SCRIPT_LOCK_SPEND_TX:
-            state_description = f"Exchanged lock spend tx, waiting for {ci_leader.ticker()} lock tx to confirm"
+            state_description = f"Exchanged lock spend tx, waiting for {leader_ticker} lock tx to confirm"
         elif bid.state == BidStates.XMR_SWAP_HAVE_SCRIPT_COIN_SPEND_TX:
-            state_description = f"{ci_leader.ticker()} lock tx sent, waiting for it to confirm in chain ({ci_leader.blocks_confirmed} blocks)"
+            state_description = f"{leader_ticker} lock tx sent, waiting for it to confirm in chain ({ci_leader.blocks_confirmed} blocks)"
         elif bid.state == BidStates.XMR_SWAP_SCRIPT_COIN_LOCKED:
             if xmr_swap.b_lock_tx_id is None:
-                state_description = f"{ci_leader.ticker()} lock tx confirmed, waiting for {ci_follower.ticker()} lock tx"
+                state_description = f"{leader_ticker} lock tx confirmed, waiting for {follower_ticker} lock tx"
             else:
-                state_description = f"{ci_follower.ticker()} lock tx sent, waiting for it to confirm in chain ({ci_follower.blocks_confirmed} blocks)"
+                state_description = f"{follower_ticker} lock tx sent, waiting for it to confirm in chain ({ci_follower.blocks_confirmed} blocks)"
         elif bid.state == BidStates.XMR_SWAP_NOSCRIPT_COIN_LOCKED:
-            state_description = f"Both lock txs confirmed, waiting for {initiator_role} to release the {ci_leader.ticker()} lock tx"
+            state_description = f"Both lock txs confirmed, waiting for {initiator_role} to release the {leader_ticker} lock tx"
         elif bid.state == BidStates.XMR_SWAP_LOCK_RELEASED:
-            state_description = f"Lock released, waiting for {participant_role} to spend from {ci_leader.ticker()} lock tx"
+            state_description = f"Lock released, waiting for {participant_role} to spend from {leader_ticker} lock tx"
         elif bid.state == BidStates.XMR_SWAP_SCRIPT_TX_REDEEMED:
-            state_description = f"{ci_leader.ticker()} lock tx spent, waiting for {initiator_role} to spend from {ci_follower.ticker()} lock tx"
+            state_description = f"{leader_ticker} lock tx spent, waiting for {initiator_role} to spend from {follower_ticker} lock tx"
         elif bid.state == BidStates.XMR_SWAP_NOSCRIPT_TX_REDEEMED:
-            state_description = f"{ci_follower.ticker()} lock tx spend tx sent, waiting for it to confirm in chain"
+            state_description = f"{follower_ticker} lock tx spend tx sent, waiting for it to confirm in chain"
         elif bid.state == BidStates.XMR_SWAP_SCRIPT_TX_PREREFUND:
             if bid.was_sent:
                 state_description = f"Pre-refund tx in chain, waiting for {initiator_role} to redeem or locktime to expire"
@@ -444,7 +452,7 @@ def describeBid(
             state_description = "Swap completed successfully"
         elif bid.state == BidStates.XMR_SWAP_NOSCRIPT_TX_RECOVERED:
             state_description = (
-                f"{ci_follower.ticker()} lock tx recovered after failed swap"
+                f"{follower_ticker} lock tx recovered after failed swap"
             )
         elif bid.state == BidStates.XMR_SWAP_FAILED_REFUNDED:
             state_description = "Swap failed, locked coins were refunded"
@@ -492,8 +500,8 @@ def describeBid(
         "amt_from": ci_from.format_amount(bid_amount),
         "amt_to": ci_to.format_amount(bid_amount_to),
         "bid_rate": ci_to.format_amount(bid_rate),
-        "ticker_from": ci_from.ticker(),
-        "ticker_to": ci_to.ticker(),
+        "ticker_from": from_ticker,
+        "ticker_to": to_ticker,
         "bid_state": strBidState(bid.state),
         "bid_state_ind": int(bid.state),
         "state_description": state_description,
@@ -517,13 +525,13 @@ def describeBid(
         ),
         "was_sent": bid.was_sent,
         "was_received": bid.was_received,
-        "initiate_tx": getTxIdHex(bid, TxTypes.ITX, " " + ci_leader.ticker()),
+        "initiate_tx": getTxIdHex(bid, TxTypes.ITX, " " + leader_ticker),
         "initiate_conf": (
             "None"
             if (not bid.initiate_tx or not bid.initiate_tx.conf)
             else bid.initiate_tx.conf
         ),
-        "participate_tx": getTxIdHex(bid, TxTypes.PTX, " " + ci_follower.ticker()),
+        "participate_tx": getTxIdHex(bid, TxTypes.PTX, " " + follower_ticker),
         "participate_conf": (
             "None"
             if (not bid.participate_tx or not bid.participate_tx.conf)
@@ -544,7 +552,7 @@ def describeBid(
             else None
         )
         data["progress_steps"] = describeAdsProgress(
-            bid, xmr_swap, ci_leader.ticker(), ci_follower.ticker()
+            bid, xmr_swap, leader_ticker, follower_ticker
         )
 
     if edit_bid:
@@ -709,7 +717,7 @@ def describeBid(
         )
 
     if offer.swap_type == SwapTypes.XMR_SWAP:
-        data["coin_a_ticker"] = ci_leader.ticker()
+        data["coin_a_ticker"] = leader_ticker
         data["coin_a_lock_refund_tx_est_final"] = "None"
         data["coin_a_lock_refund_swipe_tx_est_final"] = "None"
 

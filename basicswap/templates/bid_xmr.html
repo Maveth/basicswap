@@ -1,6 +1,6 @@
 {% include 'header.html' %}
 {% from 'style.html' import circular_arrows_svg, input_arrow_down_svg %}
-{% from 'macros.html' import breadcrumb %}
+{% from 'macros.html' import breadcrumb, coin_label %}
 {% macro card(title='', subtitle='') -%}
 <div class="p-6 bg-coolGray-100 dark:bg-gray-500 rounded-xl">
  {% if title %}
@@ -73,7 +73,7 @@
       <div>
        <div class="text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300">You send</div>
        <div class="text-2xl font-bold">{{ send_amt }} <span class="text-base font-semibold text-gray-600 dark:text-gray-300">{{ send_ticker }}</span></div>
-       <div class="text-sm text-gray-600 dark:text-gray-300" id="bid-send-coin">{{ send_coin }}</div>
+       <div class="text-sm text-gray-600 dark:text-gray-300" id="bid-send-coin">{{ coin_label(send_coin) }}</div>
       </div>
      </div>
      <span class="flex items-center justify-center w-10 h-10 rounded-full bg-white dark:bg-gray-600 text-gray-500 dark:text-gray-200" aria-hidden="true">
@@ -84,7 +84,7 @@
       <div>
        <div class="text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300">You receive</div>
        <div class="text-2xl font-bold">{{ get_amt }} <span class="text-base font-semibold text-gray-600 dark:text-gray-300">{{ get_ticker }}</span></div>
-       <div class="text-sm text-gray-600 dark:text-gray-300" id="bid-get-coin">{{ get_coin }}</div>
+       <div class="text-sm text-gray-600 dark:text-gray-300" id="bid-get-coin">{{ coin_label(get_coin) }}</div>
       </div>
      </div>
     </div>

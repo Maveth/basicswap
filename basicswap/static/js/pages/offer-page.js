@@ -334,8 +334,8 @@
 
       const coinFrom = document.getElementById('coin_from_name')?.value || '';
       const coinTo = document.getElementById('coin_to_name')?.value || '';
-      const tlaFrom = document.getElementById('tla_from')?.value || '';
-      const tlaTo = document.getElementById('tla_to')?.value || '';
+      const tlaFrom = document.getElementById('tla_from')?.dataset.display || '';
+      const tlaTo = document.getElementById('tla_to')?.dataset.display || '';
 
       const validMins = validMinsInput ? validMinsInput.value : '60';
 

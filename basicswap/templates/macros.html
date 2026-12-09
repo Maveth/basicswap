@@ -93,3 +93,7 @@
   <span class="text-sm font-medium text-gray-900 dark:text-white text-right {% if mono %}font-mono break-all{% endif %}">{{ value }}</span>
 </div>
 {% endmacro %}
+
+{% macro coin_label(name) -%}
+{{ name }}{% if name == 'Bitcoin Blake2b' %} (XBT){% endif %}
+{%- endmacro %}

@@ -359,7 +359,11 @@ def parseOfferFormData(swap_client, form_data, page_data, options={}):
                 page_data["amt_from_lock_spend_tx_fee"] = ci_from.format_amount(
                     lock_spend_tx_fee
                 )
-                page_data["tla_from"] = ci_from.ticker()
+                page_data["tla_from"] = (
+                    ci_from.display_ticker()
+                    if ci_from.coin_type() == Coins.BTCB2
+                    else ci_from.ticker()
+                )
 
             if have_data_entry(form_data, "fee_rate_to"):
                 page_data["to_fee_override"] = get_data_entry(form_data, "fee_rate_to")
@@ -667,10 +671,16 @@ def _add_tracking_review(swap_client, page_data, parsed_data) -> None:
     except Exception:
         ci_from = None
 
+    if ci_from is not None:
+        unit = (
+            ci_from.display_ticker()
+            if parsed_data["coin_from"] == Coins.BTCB2
+            else ci_from.ticker()
+        )
     per_swap = parsed_data.get("amt_from")
     if ci_from is not None and per_swap is not None:
         page_data["tracking_per_swap"] = "{} {}".format(
-            ci_from.format_amount(per_swap), ci_from.ticker()
+            ci_from.format_amount(per_swap), unit
         )
 
     if mode == OfferTrackingModes.ONE_TIME:
@@ -680,7 +690,7 @@ def _add_tracking_review(swap_client, page_data, parsed_data) -> None:
         total = parsed_data.get("total_budget")
         if ci_from is not None and total is not None:
             page_data["tracking_total"] = "{} {}".format(
-                ci_from.format_amount(total), ci_from.ticker()
+                ci_from.format_amount(total), unit
             )
         page_data["tracking_fills"] = "Multiple swaps up to the total"
         page_data["tracking_close_behavior"] = (
@@ -690,7 +700,7 @@ def _add_tracking_review(swap_client, page_data, parsed_data) -> None:
         reserve = parsed_data.get("min_wallet_reserve")
         if ci_from is not None and reserve is not None:
             page_data["tracking_reserve"] = "{} {}".format(
-                ci_from.format_amount(reserve), ci_from.ticker()
+                ci_from.format_amount(reserve), unit
             )
         page_data["tracking_fills"] = "Repeats indefinitely"
         page_data["tracking_close_behavior"] = (

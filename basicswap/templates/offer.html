@@ -1,6 +1,6 @@
 {% include 'header.html' %}
 {% from 'style.html' import input_arrow_down_svg, circular_arrows_svg, confirm_green_svg, green_cross_close_svg, circular_info_messages_svg %}
-{% from 'macros.html' import breadcrumb %}
+{% from 'macros.html' import breadcrumb, coin_label %}
 
 <div class="container mx-auto">
  <section class="p-5 mt-5">
@@ -104,7 +104,7 @@
             <td class="px-6">
              <span class="inline-flex align-middle items-center justify-center w-9 h-10 bg-white-50 rounded">
               <img class="h-7" src="/static/images/coins/{{ data.coin_from }}.png" alt="{{ data.coin_from }}">
-             </span>{{ data.display_tla_from if data.tla_from == "BTCB2" else data.coin_from }}
+             </span>{{ coin_label(data.coin_from) }}
             </td>
            </tr>
            <tr class="opacity-100 text-gray-500 dark:text-gray-100 hover:bg-coolGray-200 dark:hover:bg-gray-600">
@@ -112,7 +112,7 @@
             <td class="px-6">
              <span class="inline-flex align-middle items-center justify-center w-9 h-10 bg-white-50 rounded">
               <img class="h-7" src="/static/images/coins/{{ data.coin_to }}.png" alt="{{ data.coin_to }}">
-             </span>{{ data.display_tla_to if data.tla_to == "BTCB2" else data.coin_to }}
+             </span>{{ coin_label(data.coin_to) }}
             </td>
            </tr>
            <tr class="opacity-100 text-gray-500 dark:text-gray-100 hover:bg-coolGray-200 dark:hover:bg-gray-600">
@@ -785,8 +785,8 @@
 <input type="hidden" id="offer_rate" value="{{ data.rate }}">
 <input type="hidden" id="coin_from_name" value="{{ data.coin_from }}">
 <input type="hidden" id="coin_to_name" value="{{ data.coin_to }}">
-<input type="hidden" id="tla_from" value="{{ data.tla_from }}">
-<input type="hidden" id="tla_to" value="{{ data.tla_to }}">
+<input type="hidden" id="tla_from" data-display="{{ data.display_tla_from }}" value="{{ data.tla_from }}">
+<input type="hidden" id="tla_to" data-display="{{ data.display_tla_to }}" value="{{ data.tla_to }}">
 <input type="hidden" id="offer_id" value="{{ offer_id }}">
 <input type="hidden" name="prefunded_bid_tx" id="prefunded_bid_tx" value="{{ data.prefunded_bid_tx }}">
 <input type="hidden" name="formid" value="{{ form_id }}">
