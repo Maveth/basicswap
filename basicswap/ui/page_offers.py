@@ -966,6 +966,8 @@ def page_offer(self, url_split: list[str], post_string: str) -> bytes:
         amount_to = (offer.amount_from * offer.rate) // ci_from.COIN()
     now: int = swap_client.getTime()
     data = {
+        "display_tla_from": ci_from.display_ticker(),
+        "display_tla_to": ci_to.display_ticker(),
         "tla_from": ci_from.ticker(),
         "tla_to": ci_to.ticker(),
         "state": strOfferState(offer.state),
@@ -1126,7 +1128,7 @@ def page_offer(self, url_split: list[str], post_string: str) -> bytes:
             data["tracking_min_wallet_reserve"] = ci_from.format_amount(
                 tracking["min_wallet_reserve"]
             )
-        data["tracking_ticker"] = ci_from.ticker()
+        data["tracking_ticker"] = ci_from.display_ticker()
 
     if show_bid_form:
         coin_to_variant = Coins(offer.coin_to)

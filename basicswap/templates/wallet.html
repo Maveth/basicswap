@@ -4,7 +4,8 @@
 <script src="/static/js/libs//qrcode.js"></script>
 <script src="/static/js/modules/qrcode-manager.js"></script>
 
-{{ page_header((w.name if w.name.startswith(w.symbol) else '(' ~ w.symbol ~ ') ' ~ w.name) ~ ' Wallet', icon=w.name, title_size='text-3xl', title_extra_class='', dots_style='all') }}
+{% set wallet_name = w.display_name|default(w.name) %}
+{{ page_header((wallet_name if wallet_name.startswith(w.symbol) else '(' ~ w.symbol ~ ') ' ~ wallet_name) ~ ' Wallet', icon=w.name, title_size='text-3xl', title_extra_class='', dots_style='all') }}
 
 {% include 'inc_messages.html' %}
 

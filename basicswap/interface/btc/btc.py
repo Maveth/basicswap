@@ -120,6 +120,7 @@ SEQUENCE_LOCKTIME_GRANULARITY = 9  # 512 seconds
 SEQUENCE_LOCKTIME_TYPE_FLAG = 1 << 22
 SEQUENCE_LOCKTIME_MASK = 0x0000FFFF
 MAX_PROOF_UTXOS = 4
+NODE_BLAKE2B = 1 << 28
 
 
 def ensure_op(v, err_string="Bad opcode"):
@@ -540,6 +541,15 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
                 self._backend.getBlockHeight()
                 return
             raise ValueError(f"No electrum backend available for {self.coin_name()}")
+        if (
+            self.coin_type() == Coins.BTC
+            and self._sc is not None
+            and self._sc.getChainClientSettings(Coins.BTCB2).get("connection_type")
+            in ("rpc", "electrum")
+            and int(self.rpc("getnetworkinfo")["localservices"], 16) & NODE_BLAKE2B
+            and "blake2b" in self.rpc("getdeploymentinfo")
+        ):
+            raise ValueError("BTC wallet RPC is connected to Bitcoin Blake2b")
         self.rpc_wallet("getwalletinfo" if with_wallet else "getblockchaininfo")
 
     def getDaemonVersion(self):

@@ -57,8 +57,8 @@
        <a class="py-2 px-3 bg-blue-500 text-xs text-white rounded-full hover:bg-blue-600" href="/wallet/{{ w.ticker }}">Manage Wallet</a>
       </div>
       <div class="px-6 mb-6">
-       <h4 class="text-xl font-bold dark:text-white">{{ w.name }}
-        {% if not w.name.startswith(w.symbol) %}
+       <h4 class="text-xl font-bold dark:text-white">{{ w.display_name|default(w.name) }}
+        {% if not (w.display_name|default(w.name)).startswith(w.symbol) %}
         <span class="inline-block font-medium text-xs text-gray-500 dark:text-white">({{ w.symbol }})</span>
         {% endif %}
         {% if w.connection_type == 'electrum' %}

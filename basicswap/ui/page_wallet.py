@@ -42,6 +42,7 @@ def format_wallet_data(swap_client, ci, w):
     )
     wf = {
         "name": ci.coin_name(),
+        "display_name": ci.display_ticker() if coin_id == Coins.BTCB2 else ci.coin_name(),
         "version": w.get("version", "?"),
         "ticker": ci.ticker_mainnet(),
         "symbol": ci.display_ticker(),
