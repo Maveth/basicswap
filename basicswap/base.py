@@ -429,10 +429,9 @@ class BaseApp(DBMethods):
         args = [
             command_cli,
         ]
-        if coin_type == Coins.XBT and self.chain == "testnet":
-            args.append("-testnet4")
-        elif self.chain != "mainnet":
-            args.append("-" + self.chain)
+        if self.chain != "mainnet":
+            flag = chainparams[coin_type][self.chain].get("chain_arg", self.chain)
+            args.append("-" + flag)
         args.append("-datadir=" + datadir)
         args += shlex.split(params)
         p = subprocess.Popen(

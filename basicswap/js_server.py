@@ -2374,18 +2374,23 @@ def js_electrum_discover(self, url_split, post_string, is_json) -> bytes:
                     srv["online"] = latency is not None
     else:
         try:
-            if coin_type == Coins.XBT:
-                from .interface.xbt.electrum import discovery_server
+            from .wallet_backend import ElectrumBackend
 
-                temp_server = discovery_server(swap_client)
-            else:
-                from .interface.electrumx import ElectrumServer
-
-                temp_server = ElectrumServer(
-                    coin_name,
-                    log=swap_client.log,
-                    cert_pins=swap_client.getElectrumCertPins(),
-                )
+            settings = swap_client.getChainClientSettings(coin_type)
+            temp_server = ElectrumBackend(
+                coin_type,
+                swap_client.log,
+                chain=swap_client.chain,
+                clearnet_servers=settings.get("electrum_clearnet_servers"),
+                onion_servers=settings.get("electrum_onion_servers"),
+                proxy_host=(
+                    swap_client.tor_proxy_host if swap_client.use_tor_proxy else None
+                ),
+                proxy_port=(
+                    swap_client.tor_proxy_port if swap_client.use_tor_proxy else None
+                ),
+                cert_pins=swap_client.getElectrumCertPins(),
+            )._server
             temp_server.connect()
             current_server = temp_server.get_current_server_info()
             discovered_servers = temp_server.discover_peers()

@@ -147,6 +147,17 @@ class FullNodeBackend(WalletBackend):
                 raise
 
 
+def electrum_connection_class(coin_type):
+    from basicswap.chainparams import Coins
+    from basicswap.interface.electrumx import ElectrumConnection
+
+    if coin_type == Coins.XBT:
+        from basicswap.interface.xbt.electrum import XBTElectrumConnection
+
+        return XBTElectrumConnection
+    return ElectrumConnection
+
+
 class ElectrumBackend(WalletBackend):
 
     def __init__(
@@ -179,6 +190,7 @@ class ElectrumBackend(WalletBackend):
             ),
         }
         coin_name = coin_name_map.get(coin_type, "bitcoin")
+        connection_class = electrum_connection_class(coin_type)
 
         if coin_type == Coins.XBT and chain != "mainnet":
             if chain != "regtest" or not (clearnet_servers or onion_servers):
@@ -199,6 +211,7 @@ class ElectrumBackend(WalletBackend):
             proxy_port=proxy_port,
             cert_pins=cert_pins,
             max_servers=max_servers,
+            connection_class=connection_class,
         )
 
         self._realtime_callback = None

@@ -116,6 +116,7 @@ from .util import (
     format_timestamp,
     h2b,
     i2b,
+    i2h,
     make_int,
     zeroIfNone,
 )
@@ -1459,19 +1460,19 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         if cc["connection_type"] == "rpc" and cc["rpcauth"] is None:
             authcookiepath = os.path.join(self.getChainDatadirPath(coin), ".cookie")
 
-            pidfilename = cc["name"]
-            if cc["name"] in (
-                "bitcoin",
-                "litecoin",
-                "dogecoin",
-                "namecoin",
-                "dash",
-                "firo",
-                "bitcoincash",
-            ):
-                pidfilename += "d"
-            elif coin == Coins.XBT:
-                pidfilename = "bitcoind"
+            pidfilename = chainparams[coin].get("core_binname")
+            if not pidfilename:
+                pidfilename = cc["name"]
+                if cc["name"] in (
+                    "bitcoin",
+                    "litecoin",
+                    "dogecoin",
+                    "namecoin",
+                    "dash",
+                    "firo",
+                    "bitcoincash",
+                ):
+                    pidfilename += "d"
 
             pidfilepath = os.path.join(
                 self.getChainDatadirPath(coin), pidfilename + ".pid"
@@ -1987,6 +1988,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 ci.ensureWalletSynced()
                 continue
             if self.coin_clients[c]["connection_type"] == "electrum":
+                ci.ensureFundingReady()
                 continue
             synced = round(ci.getBlockchainInfo()["verificationprogress"], 3)
             if synced < 1.0:
@@ -3000,11 +3002,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     COutPoint,
                 )
                 from basicswap.util.crypto import hash160
-                from basicswap.contrib.test_framework.script import (
-                    CScript,
-                    SIGHASH_ALL,
-                    SegwitV0SignatureHash,
-                )
+                from basicswap.contrib.test_framework.script import CScript
 
                 self.log.info(
                     f"[Sweep {coin_name}] Fetching UTXOs from electrum server..."
@@ -3082,17 +3080,9 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                         [OP_DUP, OP_HASH160, pubkey_hash, OP_EQUALVERIFY, OP_CHECKSIG]
                     )
 
-                    sighash_type = SIGHASH_ALL
-                    if coin_type == Coins.XBT:
-                        sighash_type = ci.swap_sighash_type
-                        sighash = ci.walletSignatureHash(tx, i, script_code, utxos)
-                    else:
-                        sighash = SegwitV0SignatureHash(
-                            script_code, tx, i, sighash_type, u["value"]
-                        )
-
+                    sighash = ci.walletSignatureHash(tx, i, script_code, utxos)
                     signature = privkey.sign(sighash, hasher=None)
-                    signature_der = signature + bytes([sighash_type])
+                    signature_der = signature + bytes([ci.swap_sighash_type])
 
                     witness = CTxInWitness()
                     witness.scriptWitness = CScriptWitness()
@@ -3556,11 +3546,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
             ek = ExtKeyPair()
             ek.set_seed(root_key)
             electrum_seed_id = hash160(ek.encode_p()).hex()
-
-            if coin_type == Coins.XBT:
-                rpc_seed_id = ci.getRPCSeedHash(root_key).hex()
-            else:
-                rpc_seed_id = ci.getAddressHashFromKey(root_key)[::-1].hex()
+            rpc_seed_id = ci.getAlternateRPCSeedID(root_key).hex()
 
             if seed_id.hex() == electrum_seed_id:
                 alt_seed_id = rpc_seed_id
@@ -4379,6 +4365,39 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         ensure(amount_to >= ci_to.min_amount(), "To amount below min value for chain")
         ensure(amount_to <= ci_to.max_amount(), "To amount above max value for chain")
 
+    def _require_follower_lock(
+        self, coin_from, coin_to, lock_type, lock_value: int
+    ) -> None:
+        reverse_bid = self.is_reverse_ads_bid(coin_from, coin_to)
+        leader_id, follower_id = (
+            (coin_to, coin_from) if reverse_bid else (coin_from, coin_to)
+        )
+        floor = self.ci(follower_id).follower_lock_floor(self)
+        if floor is None:
+            return
+        leader = self.ci(leader_id)
+        refund_delay = leader.decodeSequence(
+            leader.getExpectedSequence(lock_type, lock_value)
+        )
+        ensure(
+            refund_delay >= floor,
+            f"lock_value too short for {self.ci(follower_id).coin_name()}, "
+            f"minimum {floor}s",
+        )
+
+    def _refuse_shared_replay(self, spending, tx_bytes: bytes, other) -> None:
+        watcher = self.ci(other)
+        tx = self.ci(spending).loadTx(tx_bytes)
+        for vin in tx.vin:
+            if vin.prevout.hash == 0:
+                continue
+            txid = i2h(vin.prevout.hash)
+            if watcher.output_is_unspent(txid, vin.prevout.n):
+                raise ValueError(
+                    f"Input {txid}:{vin.prevout.n} is still unspent on "
+                    f"{watcher.coin_name()} and can be replayed"
+                )
+
     def validateOfferLockValue(
         self, swap_type, coin_from, coin_to, lock_type, lock_value: int
     ) -> None:
@@ -4416,6 +4435,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 reverse_bid: bool = self.is_reverse_ads_bid(coin_from, coin_to)
                 itx_coin_has_csv = coin_to_has_csv if reverse_bid else coin_from_has_csv
                 ensure(itx_coin_has_csv, "ITX coin needs CSV activated")
+                self._require_follower_lock(coin_from, coin_to, lock_type, lock_value)
             else:
                 ensure(
                     coin_from_has_csv and coin_to_has_csv,
@@ -5617,10 +5637,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     ek = ExtKeyPair()
                     ek.set_seed(root_key)
                     electrum_seedid = hash160(ek.encode_p()).hex()
-                    if c == Coins.XBT:
-                        rpc_seedid = ci.getRPCSeedHash(root_key).hex()
-                    else:
-                        rpc_seedid = ci.getAddressHashFromKey(root_key)[::-1].hex()
+                    rpc_seedid = ci.getAlternateRPCSeedID(root_key).hex()
 
                     self.log.debug(
                         f"checkWalletSeed {ci.coin_name()}: computed electrum={electrum_seedid[:16]}..., rpc={rpc_seedid[:16]}..."
@@ -14083,6 +14100,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 lock_tx_sent = True
 
         if lock_tx_sent is False:
+            self.ci(coin_to).ensureFundingReady()
             lock_tx_signed = ci_from.signTxWithWallet(xmr_swap.a_lock_tx)
             if not self.isBchXmrSwap(offer):
                 # Double check txid hasn't changed, can happen if the prevouts are not segwit
@@ -14091,6 +14109,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     self.log.debug(f"After tx {lock_tx_signed.hex()}")
                     raise ValueError("Coin A lock tx txid changed after signing!")
 
+            self._refuse_shared_replay(coin_from, lock_tx_signed, coin_to)
             txid_hex = ci_from.publishTx(lock_tx_signed)
 
             if txid_hex != b2h(xmr_swap.a_lock_tx_id):
@@ -14517,6 +14536,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     b_lock_tx_id = ci_to.getTxid(b_lock_tx)
                 else:
                     try:
+                        self._refuse_shared_replay(coin_to, b_lock_tx, coin_from)
                         published = ci_to.publishTx(b_lock_tx)
                     except Exception as e:
                         if not ci_to.isTxExistsError(str(e)):

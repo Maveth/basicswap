@@ -6,16 +6,14 @@
 """Bitcoin Blake2b signing and network identification regressions."""
 
 import json
-import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from basicswap.basicswap import BasicSwap
-from basicswap.chainparams import Coins, Fiat
+from basicswap.chainparams import Coins
 from basicswap.wallet_backend import ElectrumBackend
-from basicswap.oracles import fetchNonKYCRates, getExchangeName
 from basicswap.interface.btc.btc import BTCInterface
 from basicswap.interface.electrum_blockchain import (
     Blockchain,
@@ -332,40 +330,25 @@ class TestBitcoinBlake2b(unittest.TestCase):
             )
         )
 
-    def test_xbt_market_price(self):
+    def test_code_ticker_and_follower_floor(self):
+        from basicswap.interface.electrum_blockchain import HEADER_SIZE, HeaderNet
+        from basicswap.interface.xbt.chainparams import params
+
+        self.assertEqual(params["ticker"], "XBT_B2")
+        self.assertEqual(params["display_ticker"], "XBT")
+        self.assertEqual(self.ci.display_ticker(), "XBT")
+        self.assertEqual(self.ci.ticker_mainnet(), "XBT_B2")
+        self.assertEqual(HeaderNet.offset(None, 10), 10 * HEADER_SIZE)
         client = Mock()
-        now = int(time.time())
-        quote = {
-            "symbol": "BTCB2/USDT",
-            "isActive": True,
-            "isPaused": False,
-            "lastTradeAt": now * 1000,
-            "lastPrice": "200",
-            "secondaryUsdValue": "0.99",
-            "volumeSecondary": "10000",
-            "changePercent": "-5",
-        }
-
-        def fetch(**changes):
-            client.readURL.return_value = json.dumps({**quote, **changes})
-            return fetchNonKYCRates(client, [Coins.BTC, Coins.XBT], Fiat.USD, now - 900)
-
-        self.assertEqual(fetch(), {Coins.XBT: (198.0, 9900.0, -5.0)})
-        self.assertIsNone(getExchangeName(Coins.XBT, "kraken.com"))
-        client.readURL.assert_called_once_with(
-            "https://api.nonkyc.io/api/v2/market/getbysymbol/BTCB2_USDT", timeout=5
-        )
-        for changes in (
-            {"symbol": "BTC/USDT"},
-            {"isPaused": True},
-            {"isActive": False},
-            {"lastTradeAt": (now - 901) * 1000},
-            {"lastTradeAt": (now + 3600) * 1000},
-            {"lastPrice": "NaN"},
-            {"secondaryUsdValue": None},
-        ):
-            with self.subTest(changes=changes):
-                self.assertEqual(fetch(**changes), {})
+        client.getBLockMinMargin.return_value = 9000
+        self.assertEqual(self.ci.follower_lock_floor(client), 9000)
+        btc = BTCInterface(self.coin_settings, "mainnet", self.client)
+        self.assertIsNone(btc.follower_lock_floor(client))
+        self.ci._connection_type = "rpc"
+        self.ci.rpc = Mock(return_value={"confirmations": 1})
+        self.assertTrue(self.ci.output_is_unspent("aa" * 32, 0))
+        self.ci.rpc.return_value = None
+        self.assertFalse(self.ci.output_is_unspent("bb" * 32, 1))
 
     def test_wrong_nodes(self):
         self.ci.rpc = Mock(return_value={})

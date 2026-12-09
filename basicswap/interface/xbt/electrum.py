@@ -5,27 +5,10 @@
 
 """Electrum handshake for the Bitcoin Blake2b fork."""
 
-from basicswap.chainparams import Coins
 from basicswap.interface.electrum_blockchain import hash_raw_header
 from basicswap.interface.electrumx import ElectrumConnection
 from basicswap.interface.xbt.chainparams import FORK_HEIGHT, params
 from basicswap.interface.xbt.headers import XBTHeaderNet
-
-
-def discovery_server(swap_client):
-    from basicswap.wallet_backend import ElectrumBackend
-
-    settings = swap_client.getChainClientSettings(Coins.XBT)
-    return ElectrumBackend(
-        Coins.XBT,
-        swap_client.log,
-        chain=swap_client.chain,
-        clearnet_servers=settings.get("electrum_clearnet_servers"),
-        onion_servers=settings.get("electrum_onion_servers"),
-        proxy_host=swap_client.tor_proxy_host if swap_client.use_tor_proxy else None,
-        proxy_port=swap_client.tor_proxy_port if swap_client.use_tor_proxy else None,
-        cert_pins=swap_client.getElectrumCertPins(),
-    )._server
 
 
 class XBTElectrumConnection(ElectrumConnection):

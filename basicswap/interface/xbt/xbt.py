@@ -23,6 +23,44 @@ class XBTInterface(BTCInterface):
     def coin_type():
         return Coins.XBT
 
+    def getAlternateRPCSeedID(self, seed: bytes) -> bytes:
+        return self.getRPCSeedHash(seed)
+
+    def follower_lock_floor(self, swap_client) -> int | None:
+        return swap_client.getBLockMinMargin(self)
+
+    def ensureFundingReady(self) -> None:
+        self.checkSwapChain()
+
+    def output_is_unspent(self, txid: str, vout: int) -> bool:
+        if self._connection_type == "electrum":
+            return self._electrum_output_unspent(txid, vout)
+        return self.rpc("gettxout", [txid, vout]) is not None
+
+    def _electrum_output_unspent(self, txid: str, vout: int) -> bool:
+        backend = self.getBackend()
+        raw = backend.getTransactionRaw(txid)
+        if not raw:
+            return False
+        tx = self.loadTx(bytes.fromhex(raw))
+        if vout < 0 or vout >= len(tx.vout):
+            return False
+        script = bytes(tx.vout[vout].scriptPubKey)
+        seen = False
+        for row in backend.getScriptHistory(script):
+            other = row.get("txid")
+            if other == txid:
+                seen = True
+                continue
+            other_raw = backend.getTransactionRaw(other) if other else None
+            if not other_raw:
+                continue
+            other_tx = self.loadTx(bytes.fromhex(other_raw))
+            for vin in other_tx.vin:
+                if i2h(vin.prevout.hash) == txid and vin.prevout.n == vout:
+                    return False
+        return seen
+
     def setBackend(self, backend) -> None:
         super().setBackend(backend)
         if hasattr(backend, "setRawTransactionDecoder"):

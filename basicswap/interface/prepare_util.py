@@ -522,13 +522,22 @@ class CoinPrepareModule(ReleasePrepareModule):
         if os.path.exists(core_conf_path):
             exitWithError(f"{core_conf_path} exists")
         with open(core_conf_path, "w") as fp:
-            if self.name == "bitcoinblake2b" and chain == "testnet":
-                fp.write("testnet4=1\n[testnet4]\n\n")
-            elif chain != "mainnet":
-                fp.write(chain + "=1\n")
-                if chain == "testnet":
+            if chain != "mainnet":
+                flag = chain
+                try:
+                    from basicswap.chainparams import chainparams as coin_chainparams
+                    from basicswap.chainparams import getCoinIdFromName
+
+                    net = coin_chainparams[getCoinIdFromName(self.name)].get(chain, {})
+                    flag = net.get("chain_arg", chain)
+                except Exception:
+                    flag = chain
+                fp.write(flag + "=1\n")
+                if flag == "testnet":
                     fp.write("[test]\n\n")
-                elif chain == "regtest":
+                elif flag == "testnet4":
+                    fp.write("[testnet4]\n\n")
+                elif flag == "regtest":
                     fp.write("[regtest]\n\n")
                 else:
                     ctx.logger.warning(f"Unknown chain {chain}")

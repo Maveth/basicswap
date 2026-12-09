@@ -1612,6 +1612,10 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
 
         return self.getAddressHashFromKey(seed)[::-1]
 
+    def getAlternateRPCSeedID(self, seed: bytes) -> bytes:
+        # Persisted when a wallet switches between Electrum and RPC.
+        return self.getAddressHashFromKey(seed)[::-1]
+
     def encodeKey(self, key_bytes: bytes) -> str:
         wif_prefix = self.chainparams_network()["key_prefix"]
         return toWIF(wif_prefix, key_bytes)
@@ -2318,6 +2322,9 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
 
     def swapSignatureHash(self, script, tx, input_n, value):
         return SegwitV0SignatureHash(script, tx, input_n, self.swap_sighash_type, value)
+
+    def walletSignatureHash(self, tx, index, script_code, utxos):
+        return self.swapSignatureHash(script_code, tx, index, utxos[index]["value"])
 
     def signTx(
         self,
