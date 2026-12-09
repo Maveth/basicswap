@@ -358,7 +358,7 @@ def parseOfferFormData(swap_client, form_data, page_data, options={}):
                 page_data["amt_from_lock_spend_tx_fee"] = ci_from.format_amount(
                     lock_spend_tx_fee
                 )
-                page_data["tla_from"] = ci_from.ticker()
+                page_data["tla_from"] = ci_from.public_ticker()
 
             if have_data_entry(form_data, "fee_rate_to"):
                 page_data["to_fee_override"] = get_data_entry(form_data, "fee_rate_to")
@@ -669,7 +669,7 @@ def _add_tracking_review(swap_client, page_data, parsed_data) -> None:
     per_swap = parsed_data.get("amt_from")
     if ci_from is not None and per_swap is not None:
         page_data["tracking_per_swap"] = "{} {}".format(
-            ci_from.format_amount(per_swap), ci_from.ticker()
+            ci_from.format_amount(per_swap), ci_from.public_ticker()
         )
 
     if mode == OfferTrackingModes.ONE_TIME:
@@ -679,7 +679,7 @@ def _add_tracking_review(swap_client, page_data, parsed_data) -> None:
         total = parsed_data.get("total_budget")
         if ci_from is not None and total is not None:
             page_data["tracking_total"] = "{} {}".format(
-                ci_from.format_amount(total), ci_from.ticker()
+                ci_from.format_amount(total), ci_from.public_ticker()
             )
         page_data["tracking_fills"] = "Multiple swaps up to the total"
         page_data["tracking_close_behavior"] = (
@@ -689,7 +689,7 @@ def _add_tracking_review(swap_client, page_data, parsed_data) -> None:
         reserve = parsed_data.get("min_wallet_reserve")
         if ci_from is not None and reserve is not None:
             page_data["tracking_reserve"] = "{} {}".format(
-                ci_from.format_amount(reserve), ci_from.ticker()
+                ci_from.format_amount(reserve), ci_from.public_ticker()
             )
         page_data["tracking_fills"] = "Repeats indefinitely"
         page_data["tracking_close_behavior"] = (
@@ -966,8 +966,10 @@ def page_offer(self, url_split: list[str], post_string: str) -> bytes:
         amount_to = (offer.amount_from * offer.rate) // ci_from.COIN()
     now: int = swap_client.getTime()
     data = {
-        "tla_from": ci_from.ticker(),
-        "tla_to": ci_to.ticker(),
+        "tla_from": ci_from.public_ticker(),
+        "tla_to": ci_to.public_ticker(),
+        "ticker_from_names": ci_from.ticker_names(),
+        "ticker_to_names": ci_to.ticker_names(),
         "state": strOfferState(offer.state),
         "coin_from": ci_from.coin_name(),
         "coin_to": ci_to.coin_name(),
@@ -1126,7 +1128,7 @@ def page_offer(self, url_split: list[str], post_string: str) -> bytes:
             data["tracking_min_wallet_reserve"] = ci_from.format_amount(
                 tracking["min_wallet_reserve"]
             )
-        data["tracking_ticker"] = ci_from.ticker()
+        data["tracking_ticker"] = ci_from.public_ticker()
 
     if show_bid_form:
         coin_to_variant = Coins(offer.coin_to)
@@ -1310,8 +1312,8 @@ def page_offers(self, url_split, post_string, sent=False):
         formatted_expired_at = format_timestamp(
             o.expire_at, with_ago=False, is_expired=True
         )
-        tla_from = ci_from.ticker()
-        tla_to = ci_to.ticker()
+        tla_from = ci_from.public_ticker()
+        tla_to = ci_to.public_ticker()
         amount_to: int = o.amount_to
         if amount_to is None:
             amount_to = (o.amount_from * o.rate) // ci_from.COIN()

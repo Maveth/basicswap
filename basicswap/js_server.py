@@ -546,6 +546,10 @@ def js_offers(self, url_split, post_string, is_json, sent=False) -> bytes:
             "expire_at": o.expire_at,
             "coin_from": ci_from.coin_name(),
             "coin_to": ci_to.coin_name(),
+            "ticker_from": ci_from.public_ticker(),
+            "ticker_to": ci_to.public_ticker(),
+            "ticker_from_names": ci_from.ticker_names(),
+            "ticker_to_names": ci_to.ticker_names(),
             "amount_from": ci_from.format_amount(o.amount_from),
             "amount_to": ci_to.format_amount(
                 (o.amount_from * o.rate) // ci_from.COIN()
@@ -698,6 +702,10 @@ def formatBids(swap_client, bids, filters) -> bytes:
             "expire_at": b[1],
             "coin_from": ci_from.coin_name(),
             "coin_to": ci_to.coin_name() if ci_to else "Unknown",
+            "ticker_from": ci_from.public_ticker(),
+            "ticker_to": ci_to.public_ticker() if ci_to else None,
+            "ticker_from_names": ci_from.ticker_names(),
+            "ticker_to_names": ci_to.ticker_names() if ci_to else [],
             "amount_from": ci_from.format_amount(b[4]),
             "amount_to": amount_to,
             "bid_rate": swap_client.ci(b[14]).format_amount(bid_rate),
@@ -1247,7 +1255,7 @@ def js_offer_fee_estimate(self, url_split, post_string, is_json) -> bytes:
     coin_to = getCoinType(get_data_entry(post_data, "coin_to"))
     ci_from = swap_client.ci(coin_from)
 
-    rv = {"coin_from": ci_from.ticker(), "fee": None}
+    rv = {"coin_from": ci_from.public_ticker(), "coin_from_names": ci_from.ticker_names(), "fee": None}
     amount = get_data_entry_or(post_data, "amount", None)
     try:
         if amount is not None and coin_from in swap_client.xmr_based_coins:

@@ -118,6 +118,16 @@ for c in Coins:
     variant_ticker_map[c.name.lower()] = c
 
 
+def coin_ticker_names(coin_id) -> list:
+    """Code ticker first, then any accepted alias. Both name the same coin."""
+    params = chainparams[coin_id]
+    names = [params["ticker"]]
+    for alias in params.get("ticker_alias", ()):
+        if alias not in names:
+            names.append(alias)
+    return names
+
+
 def getCoinIdFromTicker(ticker: str, inc_variant: bool = False) -> str:
     lc_ticker: str = ticker.lower()
     try:

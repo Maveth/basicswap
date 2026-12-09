@@ -174,6 +174,27 @@ class CoinInterface:
             "display_ticker", self.ticker_mainnet()
         )
 
+    def ticker_names(self) -> list:
+        from basicswap.chainparams import coin_ticker_names
+
+        prefix = ""
+        if self._network == "testnet":
+            prefix = "t"
+        elif self._network == "regtest":
+            prefix = "rt"
+        return [prefix + name for name in coin_ticker_names(self.coin_type())]
+
+    def public_ticker(self) -> str:
+        """Name shown on a wallet or a trade. An alias is accepted either way."""
+        if chainparams[self.coin_type()].get("ticker_alias"):
+            shown = self.display_ticker()
+            if self._network == "testnet":
+                return "t" + shown
+            if self._network == "regtest":
+                return "rt" + shown
+            return shown
+        return self.ticker()
+
     def min_amount(self) -> int:
         return chainparams[self.coin_type()][self._network]["min_amount"]
 

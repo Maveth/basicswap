@@ -18345,19 +18345,22 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         rv = {}
         active_coins = [c for c in self.activeCoins() if c not in INTERNAL_WALLET_COINS]
 
+        def wallet_keys(coin):
+            if opts and opts.get("ticker_key", False):
+                from basicswap.chainparams import coin_ticker_names
+
+                return coin_ticker_names(coin)
+            return [coin]
+
         def fetch_wallet_info(coin):
-            key = (
-                chainparams[coin]["ticker"]
-                if opts and opts.get("ticker_key", False)
-                else coin
-            )
+            keys = wallet_keys(coin)
             try:
                 info = self.getWalletInfo(coin)
                 info.update(self.getBlockchainInfo(coin))
                 self.setMoneroWalletSync(coin, info)
-                return (key, info)
+                return (keys, info)
             except Exception as ex:
-                return (key, {"name": getCoinName(coin), "error": str(ex)})
+                return (keys, {"name": getCoinName(coin), "error": str(ex)})
 
         from concurrent.futures import as_completed, TimeoutError
 
@@ -18368,25 +18371,18 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         try:
             for future in as_completed(futures, timeout=self._wallet_update_timeout):
                 try:
-                    key, info = future.result()
-                    rv[key] = info
+                    keys, info = future.result()
+                    for key in keys:
+                        rv[key] = info
                 except Exception as ex:
                     coin = futures[future]
-                    key = (
-                        chainparams[coin]["ticker"]
-                        if opts and opts.get("ticker_key", False)
-                        else coin
-                    )
-                    rv[key] = {"name": getCoinName(coin), "error": str(ex)}
+                    for key in wallet_keys(coin):
+                        rv[key] = {"name": getCoinName(coin), "error": str(ex)}
         except TimeoutError:
             for future, coin in futures.items():
                 if not future.done():
-                    key = (
-                        chainparams[coin]["ticker"]
-                        if opts and opts.get("ticker_key", False)
-                        else coin
-                    )
-                    rv[key] = {"name": getCoinName(coin), "error": "Timeout"}
+                    for key in wallet_keys(coin):
+                        rv[key] = {"name": getCoinName(coin), "error": "Timeout"}
                     self.log.warning(
                         f"getWalletsInfo: {chainparams[coin]['ticker']} timed out"
                     )
