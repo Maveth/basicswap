@@ -833,9 +833,9 @@ destroyChart: function() {
       const chartData = chartModule.prepareChartData(coinSymbol, data);
       if (chartData.length > 0 && chartModule.chart) {
         if (coinSymbol === 'BTCB2' && coverage) {
-          const date = p => new Date(p.x).toISOString().slice(0, 10);
-          const hours = chartData.filter(p => p.volume).length;
-          coverage.textContent = `Hours with swap data in this range: ${hours}. Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;
+          coverage.textContent = chartData.some(p => p.volume)
+            ? 'Orange points combine completed swaps reported by participants with the NonKYC XBT/USDT close, weighted by XBT volume for that hour.'
+            : 'No BasicSwap fills contribute to the prices shown in this range.';
         }
         chartModule.chart.data.datasets[0].data = chartData;
         chartModule.chart.data.datasets[0].label = `${coinSymbol} Price (USD)`;
