@@ -197,6 +197,9 @@ class XBTInterface(BTCInterface):
             spent_script = b"\x00\x20" + sha256(script)
         return self._unifiedHash(script, tx, input_n, [value], [spent_script])
 
+    def value_from_electrum(self, value) -> int:
+        return self.make_int(str(value))
+
     def checkWalletInputs(self, tx, utxos):
         ensure(len(utxos) == len(tx.vin), "Missing wallet input")
         for vin, utxo in zip(tx.vin, utxos):

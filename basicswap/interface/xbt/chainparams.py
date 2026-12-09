@@ -18,6 +18,8 @@ params = {
     "display_ticker": "XBT",
     "core_binname": "bitcoind",
     "cli_binname": "bitcoin-cli",
+    "electrum_per_chain_name": True,
+    "electrum_explicit_servers": True,
     "message_magic": "Bitcoin Signed Message:\n",
     "blocks_target": 60 * 10,
     "decimal_places": 8,

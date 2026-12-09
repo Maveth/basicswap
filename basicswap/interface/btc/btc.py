@@ -2326,6 +2326,12 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
     def walletSignatureHash(self, tx, index, script_code, utxos):
         return self.swapSignatureHash(script_code, tx, index, utxos[index]["value"])
 
+    def checkWalletInputs(self, tx, utxos):
+        return None
+
+    def value_from_electrum(self, value) -> int:
+        return int(value * 100000000)
+
     def signTx(
         self,
         key_bytes: bytes,
@@ -3068,10 +3074,9 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
                                 "address",
                                 prev_out["scriptPubKey"].get("addresses", [None])[0],
                             )
-                            if self.coin_type() == Coins.XBT:
-                                value = self.make_int(str(prev_out["value"]))
-                            else:
-                                value = int(prev_out.get("value", 0) * 100000000)
+                            value = self.value_from_electrum(
+                                prev_out.get("value", 0)
+                            )
                             utxos.append(
                                 {
                                     "address": addr,
@@ -3081,8 +3086,7 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
                                 }
                             )
 
-        if self.coin_type() == Coins.XBT:
-            self.checkWalletInputs(parsed_tx, utxos)
+        self.checkWalletInputs(parsed_tx, utxos)
         for i, (vin, utxo) in enumerate(zip(parsed_tx.vin, utxos)):
             address = utxo.get("address")
             if not address:
@@ -3104,17 +3108,9 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
             if not priv_key:
                 addr_info = wm.getAddressInfo(self.coin_type(), address)
                 if addr_info and addr_info.get("is_watch_only"):
-                    self._log.error(
-                        f"_signTxWithWalletElectrum: Address {address} is watch-only without private key. "
-                        f"This UTXO cannot be spent. The funds may have been received from an external source "
-                        f"or the wallet was not properly initialized when the address was created. "
-                        f"label={addr_info.get('label', 'unknown')}"
-                    )
+                    self._log.error(f"Electrum sign: {address} is watch-only")
                 else:
-                    self._log.error(
-                        f"_signTxWithWalletElectrum: Cannot find private key for address {address}, "
-                        f"txid={utxo.get('txid', 'unknown')[:16]}..., vout={utxo.get('vout', -1)}"
-                    )
+                    self._log.error(f"Electrum sign: no private key for {address}")
                 raise ValueError(f"Cannot find private key for address {address}")
 
             pk = PrivateKey(priv_key)
@@ -3132,12 +3128,8 @@ class BTCInterface(FeeValidator, Secp256k1Interface):
             script_code = CScript(
                 [OP_DUP, OP_HASH160, expected_pkh, OP_EQUALVERIFY, OP_CHECKSIG]
             )
-            if self.coin_type() == Coins.XBT:
-                digest = self.walletSignatureHash(parsed_tx, i, script_code, utxos)
-                sig = self._signDigest(priv_key, digest)
-            else:
-                value = utxo.get("value", 0)
-                sig = self.signTx(priv_key, tx, i, script_code, value)
+            digest = self.walletSignatureHash(parsed_tx, i, script_code, utxos)
+            sig = self._signDigest(priv_key, digest)
 
             parsed_tx.wit.vtxinwit.append(CTxInWitness())
             parsed_tx.wit.vtxinwit[i].scriptWitness.stack = [sig, pubkey]

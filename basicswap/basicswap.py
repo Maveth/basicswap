@@ -741,9 +741,9 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
         self.balance_only_coins = (Coins.LTC_MWEB,)
         self.scriptless_coins = scriptless_coins
         self.adaptor_swap_only_coins = self.scriptless_coins + (
-            Coins.XBT,
             Coins.PART_BLIND,
             Coins.BCH,
+            Coins.XBT,
         )
         self.coins_without_segwit = coins_without_segwit
         self.xmr_based_coins = xmr_based_coins

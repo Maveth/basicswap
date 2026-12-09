@@ -767,10 +767,10 @@ def modify_tor_config(
         default_onionport = 0
         if coin == "bitcoin":
             default_onionport = btc_prepare.onion_port
-        if coin == "bitcoincash":
-            default_onionport = bch_prepare.onion_port
         elif coin == "bitcoinblake2b":
             default_onionport = xbt_prepare.onion_port
+        elif coin == "bitcoincash":
+            default_onionport = bch_prepare.onion_port
         elif coin == "particl":
             default_onionport = part_prepare.onion_port
         elif coin == "litecoin":

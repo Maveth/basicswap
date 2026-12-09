@@ -126,12 +126,6 @@ class CertPinStore:
 
 
 DEFAULT_ELECTRUM_SERVERS = {
-    "bitcoinblake2b": [
-        {"host": "electrum.lazarus-xbt.xyz", "port": 50002, "ssl": True},
-        {"host": "pool.paperclip-xbt.xyz", "port": 50002, "ssl": True},
-        {"host": "fulcrum.kilombino.com", "port": 17717, "ssl": True},
-        {"host": "electrum.bitcoinxor.org", "port": 50002, "ssl": True},
-    ],
     "bitcoin": [
         {"host": "bitcoin.stackwallet.com", "port": 50002, "ssl": True},
         {"host": "electrum.blockstream.info", "port": 50002, "ssl": True},
@@ -139,6 +133,12 @@ DEFAULT_ELECTRUM_SERVERS = {
         {"host": "electrum.bitaroo.net", "port": 50002, "ssl": True},
         {"host": "electrum.acinq.co", "port": 50002, "ssl": True},
         {"host": "btc.lastingcoin.net", "port": 50002, "ssl": True},
+    ],
+    "bitcoinblake2b": [
+        {"host": "electrum.lazarus-xbt.xyz", "port": 50002, "ssl": True},
+        {"host": "pool.paperclip-xbt.xyz", "port": 50002, "ssl": True},
+        {"host": "fulcrum.kilombino.com", "port": 17717, "ssl": True},
+        {"host": "electrum.bitcoinxor.org", "port": 50002, "ssl": True},
     ],
     "litecoin": [
         {"host": "litecoin.stackwallet.com", "port": 20063, "ssl": True},

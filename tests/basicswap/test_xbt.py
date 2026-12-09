@@ -344,6 +344,8 @@ class TestBitcoinBlake2b(unittest.TestCase):
         self.assertEqual(self.ci.follower_lock_floor(client), 9000)
         btc = BTCInterface(self.coin_settings, "mainnet", self.client)
         self.assertIsNone(btc.follower_lock_floor(client))
+        self.assertEqual(btc.value_from_electrum(1.5), 150000000)
+        self.assertEqual(self.ci.value_from_electrum("1.5"), 150000000)
         self.ci._connection_type = "rpc"
         self.ci.rpc = Mock(return_value={"confirmations": 1})
         self.assertTrue(self.ci.output_is_unspent("aa" * 32, 0))
