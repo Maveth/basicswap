@@ -128,7 +128,7 @@ def js_coins(self, url_split, post_string, is_json) -> bytes:
 
     coins = []
     for coin in Coins:
-        if coin in INTERNAL_WALLET_COINS:
+        if coin in INTERNAL_WALLET_COINS or coin not in swap_client.coin_clients:
             continue
         cc = swap_client.coin_clients[coin]
         coin_chainparams = chainparams[cc["coin"]]
@@ -140,7 +140,7 @@ def js_coins(self, url_split, post_string, is_json) -> bytes:
         entry = {
             "id": int(coin),
             "ticker": coin_chainparams["ticker"],
-            "tickers": coin_ticker_names(coin),
+            "tickers": coin_ticker_names(cc["coin"]),
             "name": getCoinName(coin),
             "active": coin_active,
             "decimal_places": decimal_places,
