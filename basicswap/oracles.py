@@ -324,7 +324,7 @@ def fetchNeroswapRates(
 
 
 def fetchXbtMarket(source, swap_client, coins_list, currency_to, oldest_valid_update):
-    # Venues still quote the placeholder XBT. Store that price on XBT_B2.
+    # Venues quote the pair as XBT. Store that price on BTCB2.
     if Coins.XBT not in coins_list or currency_to != Fiat.USD:
         return {}
     quote = market_quote(swap_client.readURL, source, oldest_valid_update)

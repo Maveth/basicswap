@@ -1,10 +1,10 @@
 const chartConfig = window.config.chartConfig;
 const coins = window.config.coins;
 
-// XBT is the placeholder market name. The coin on this page is XBT_B2.
+// The card is BTCB2. XBT.live still names the market XBT.
 function isXbtCoin(symbol) {
   const name = String(symbol || '').toUpperCase();
-  return name === 'XBT' || name === 'XBT_B2';
+  return name === 'BTCB2' || name === 'XBT';
 }
 
 const logger = {
@@ -92,11 +92,11 @@ const api = {
 
             // The XBT chart uses USD observations. A change quoted in BTC would
             // describe a different market from the dollar price on this card.
-            const xbtCard = transformedData.xbt_b2 || transformedData.xbt;
+            const xbtCard = transformedData.btcb2 || transformedData.xbt;
             if (xbtCard) {
                 try {
-                    const history = await Api.fetchHistoricalData(['XBT_B2'], 'day');
-                    const series = history.XBT_B2 || history.XBT;
+                    const history = await Api.fetchHistoricalData(['BTCB2'], 'day');
+                    const series = history.BTCB2 || history.XBT;
                     const first = series?.[0];
                     const age = first ? Date.now() - first[0] : 0;
                     // XBT.live samples about every 15 minutes. A partial day
@@ -347,7 +347,7 @@ const ui = {
   },
 
   setActiveContainer: (containerId) => {
-    const containerIds = ['btc', 'xbt_b2', 'xbt', 'xmr', 'part', 'pivx', 'firo', 'dash', 'ltc', 'doge', 'eth', 'dcr', 'nmc', 'zano', 'wow', 'bch'].map(id => `${id}-container`);
+    const containerIds = ['btc', 'btcb2', 'xbt', 'xmr', 'part', 'pivx', 'firo', 'dash', 'ltc', 'doge', 'eth', 'dcr', 'nmc', 'zano', 'wow', 'bch'].map(id => `${id}-container`);
     containerIds.forEach(id => {
       const container = document.getElementById(id);
       if (container) {

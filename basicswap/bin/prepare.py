@@ -349,7 +349,7 @@ def getWalletName(coin_params: str, default_name: str, prefix_override=None) -> 
 
 def getDescriptorWalletOption(coin_params):
     ticker: str = coin_params["ticker"]
-    default_option: bool = True if ticker in ("BTC", "NMC", "XBT_B2") else False
+    default_option: bool = True if ticker in ("BTC", "NMC", "BTCB2") else False
     return toBool(os.getenv(ticker + "_USE_DESCRIPTORS", default_option))
 
 

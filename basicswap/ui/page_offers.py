@@ -1374,7 +1374,7 @@ def page_offers(self, url_split, post_string, sent=False):
             "historical_chart_coins": [
                 ticker
                 for ticker in enabled_chart_coins
-                if ticker in ("XBT", "XBT_B2")
+                if ticker in ("BTCB2", "XBT")
                 or getExchangeName(getCoinIdFromTicker(ticker), "coingecko.com")
             ],
         },

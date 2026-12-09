@@ -10,11 +10,10 @@ const CoinManager = (function() {
             icon: 'Bitcoin.png'
         },
         {
-            symbol: 'XBT_B2',
-            displaySymbol: 'XBT',
+            symbol: 'BTCB2',
             name: 'bitcoinblake2b',
             displayName: 'Bitcoin Blake2b',
-            aliases: ['xbt', 'xbt_b2', 'bitcoin blake2b', 'bitcoinblake2b'],
+            aliases: ['btcb2', 'bitcoin blake2b', 'bitcoinblake2b'],
             priceKey: 'bitcoinblake2b',
             icon: 'Bitcoin-Blake2b.png'
         },

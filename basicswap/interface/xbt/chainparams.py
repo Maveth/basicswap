@@ -14,11 +14,8 @@ XBT_FORK_HASH = "0000000000000050c1e5f69672f459293be14f46e5a494e7a8c8541396f18ee
 params = {
     "name": "bitcoinblake2b",
     "display_name": "Bitcoin Blake2b",
-    "ticker": "XBT_B2",
-    "display_ticker": "XBT",
-    # XBT is only a placeholder. Markets and older callers still say XBT.
-    # Those quotes are stored on this coin. The code name is XBT_B2.
-    "ticker_alias": ["XBT"],
+    "ticker": "BTCB2",
+    # Venues quote the pair as XBT. Those prices are stored on this coin.
     "core_binname": "bitcoind",
     "cli_binname": "bitcoin-cli",
     "electrum_per_chain_name": True,

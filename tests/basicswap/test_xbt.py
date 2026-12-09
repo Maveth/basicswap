@@ -334,16 +334,14 @@ class TestBitcoinBlake2b(unittest.TestCase):
         from basicswap.interface.electrum_blockchain import HEADER_SIZE, HeaderNet
         from basicswap.interface.xbt.chainparams import params
 
-        self.assertEqual(params["ticker"], "XBT_B2")
-        self.assertEqual(params["display_ticker"], "XBT")
+        self.assertEqual(params["ticker"], "BTCB2")
+        self.assertEqual(params["display_name"], "Bitcoin Blake2b")
+        self.assertNotIn("display_ticker", params)
         from basicswap.chainparams import getCoinIdFromTicker
 
-        self.assertEqual(getCoinIdFromTicker("XBT_B2"), Coins.XBT)
-        with self.assertLogs("basicswap", level="WARNING") as logs:
-            self.assertEqual(getCoinIdFromTicker("XBT"), Coins.XBT)
-        self.assertIn("code ticker is XBT_B2", logs.output[0])
-        self.assertEqual(self.ci.display_ticker(), "XBT")
-        self.assertEqual(self.ci.ticker_mainnet(), "XBT_B2")
+        self.assertEqual(getCoinIdFromTicker("BTCB2"), Coins.XBT)
+        self.assertEqual(self.ci.display_ticker(), "BTCB2")
+        self.assertEqual(self.ci.ticker_mainnet(), "BTCB2")
         self.assertEqual(HeaderNet.offset(None, 10), 10 * HEADER_SIZE)
         client = Mock()
         client.getBLockMinMargin.return_value = 9000
