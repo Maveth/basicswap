@@ -1382,16 +1382,6 @@ function createTableRow(offer, identity = null) {
        is_public: isPublic
    } = offer;
 
-   let coinFromSymbol, coinToSymbol;
-
-   if (window.CoinManager) {
-       coinFromSymbol = window.CoinManager.getSymbol(coinFrom) || coinFrom.toLowerCase();
-       coinToSymbol = window.CoinManager.getSymbol(coinTo) || coinTo.toLowerCase();
-   } else {
-       coinFromSymbol = coinFrom.toLowerCase();
-       coinToSymbol = coinTo.toLowerCase();
-   }
-
    let coinFromDisplay, coinToDisplay;
 
    if (window.CoinManager) {
@@ -1416,7 +1406,7 @@ function createTableRow(offer, identity = null) {
        ${createTimeColumn(offer, postedTime, expiresIn)}
        ${createDetailsColumn(offer, identity)}
        ${createTakerAmountColumn(offer, coinTo, coinFrom)}
-       ${createSwapColumn(offer, coinFromDisplay, coinToDisplay, coinFromSymbol, coinToSymbol)}
+       ${createSwapColumn(offer, coinFromDisplay, coinToDisplay)}
        ${createOrderbookColumn(offer, coinFrom)}
        ${createRateColumn(offer, coinFrom, coinTo)}
        ${createPercentageColumn(offer)}
@@ -1541,26 +1531,19 @@ function createTakerAmountColumn(offer, coinTo) {
     `;
 }
 
-function createSwapColumn(offer, coinFromDisplay, coinToDisplay, coinFromSymbol, coinToSymbol) {
-    const getImageFilename = (symbol, displayName) => {
-        if (displayName.toLowerCase() === 'zcoin' || displayName.toLowerCase() === 'firo') {
-            return 'Firo.png';
-        }
-        return `${displayName.replace(' ', '-')}.png`;
-    };
-
+function createSwapColumn(offer, coinFromDisplay, coinToDisplay) {
     return `
         <td class="py-0 px-0 text-right text-sm">
             <a data-tooltip-target="tooltip-offer${offer.offer_id}" href="/offer/${offer.offer_id}">
                 <div class="flex items-center justify-evenly monospace">
                     <span class="inline-flex mr-3 ml-3 align-middle items-center justify-center w-18 h-20 rounded">
-                        <img class="h-12" src="/static/images/coins/${getImageFilename(coinToSymbol, coinToDisplay)}" alt="${coinToDisplay}">
+                        <img class="h-12" src="/static/images/coins/${escapeHtml(getCoinImage(coinToDisplay))}" alt="${escapeHtml(coinToDisplay)}">
                     </span>
                     <svg aria-hidden="true" class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
                         <path fill-rule="evenodd" d="M12.293 5.293a1 1 0 011.414 0l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-2.293-2.293a1 1 0 010-1.414z" clip-rule="evenodd"></path>
                     </svg>
                     <span class="inline-flex ml-3 mr-3 align-middle items-center justify-center w-18 h-20 rounded">
-                        <img class="h-12" src="/static/images/coins/${getImageFilename(coinFromSymbol, coinFromDisplay)}" alt="${coinFromDisplay}">
+                        <img class="h-12" src="/static/images/coins/${escapeHtml(getCoinImage(coinFromDisplay))}" alt="${escapeHtml(coinFromDisplay)}">
                     </span>
                 </div>
             </a>
