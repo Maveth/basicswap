@@ -24,6 +24,7 @@ from websocket import WebSocketPayloadException
 from websocket._abnf import continuous_frame, frame_buffer
 
 from basicswap.util import TemporaryError
+from . import market
 
 logging.getLogger("websocket").setLevel(logging.CRITICAL)
 
@@ -96,12 +97,21 @@ def installFrameLimits(ws_sock, max_len: int = MAX_WS_FRAME_LEN) -> None:
 
 
 class PendingPublish:
-    __slots__ = ("event_json", "expire_at", "attempts", "retry_at", "rejected")
+    __slots__ = (
+        "event_json", "expire_at", "attempts", "retry_at", "rejected",
+        "local_event", "accepted", "is_market", "cancelled",
+    )
 
-    def __init__(self, event: dict):
+    def __init__(self, event: dict, process_on_ack: bool = False):
+        self.local_event = event if process_on_ack else None
+        self.accepted = False
+        self.cancelled = False
         self.event_json: str = json.dumps(["EVENT", event], separators=(",", ":"))
         expiration = getTagValue(event, "expiration")
         self.expire_at = None if expiration is None else int(expiration)
+        self.is_market = event.get("kind") == market.KIND
+        if self.is_market:
+            self.expire_at = event["created_at"] + market.HISTORY
         self.attempts: int = 0
         self.retry_at: float = 0.0
         self.rejected = {}
@@ -268,7 +278,7 @@ class RelayThread(threading.Thread):
 
     def isReceiving(self) -> bool:
         with self._sub_lock:
-            return self.connected and self.subscribed >= set(self.subscriptionIds())
+            return self.connected and f"{self.sub_id}0" in self.subscribed
 
     def subscribe(self, ws) -> None:
         for i, sub_filter in enumerate(self.client.getSubscriptionFilters()):
@@ -506,6 +516,8 @@ class NostrClient:
             0, min(int(min_incoming_pow), MAX_POW_TARGET_BITS)
         )
         self.subscribe_since_seconds: int = subscribe_since_seconds
+        self.market_reports = market.MarketReports([])
+        self.market_cursor = (0, b"")
         self.abort_event = abort_event if abort_event is not None else threading.Event()
 
         self.socks_proxy_host = None
@@ -572,13 +584,24 @@ class NostrClient:
 
     def getSubscriptionFilters(self) -> list:
         since: int = int(time.time()) - self.subscribe_since_seconds
-        return [
+        filters = [
             {
                 "kinds": [BSX_NOSTR_KIND],
                 "#t": [self.broadcast_tag],
                 "since": since,
             },
         ]
+
+        if self.market_reports.authors:
+            filters.append(
+                {
+                    "kinds": [market.KIND],
+                    "#t": [market.TOPIC, market.PARTICIPANT_TOPIC],
+                    "authors": sorted(self.market_reports.authors),
+                    "since": int(time.time()) - market.HISTORY,
+                }
+            )
+        return filters
 
     def haveSeenSmsgId(self, smsg_id: bytes, mark: bool = True) -> bool:
         with self.mutex:
@@ -601,6 +624,9 @@ class NostrClient:
             if len(event["content"]) > MAX_EVENT_CONTENT_LEN:
                 return
             # Relays are not obliged to honour REQ filters
+            if event.get("kind") == market.KIND:
+                self.market_reports.accept(event, verifyEvent, int(time.time()))
+                return
             if event.get("kind") != BSX_NOSTR_KIND:
                 return
             with self.mutex:
@@ -649,8 +675,14 @@ class NostrClient:
             if pending is None:
                 self.num_unsolicited_oks += 1
                 return
+            if pending.accepted:
+                return
             if accepted is True:
-                del self._pending_publishes[event_id]
+                if pending.local_event is None:
+                    del self._pending_publishes[event_id]
+                else:
+                    pending.accepted = True
+                    self._publish_wake.set()
                 self.num_messages_sent += 1
                 return
             pending.rejected[relay_url] = str(message)[:MAX_OK_MESSAGE_LEN]
@@ -686,15 +718,25 @@ class NostrClient:
             )
         return signEvent(privkey, event)
 
-    def publishEvent(self, event: dict) -> None:
+    def publishEvent(self, event: dict, *, process_on_ack: bool = False) -> None:
         with self.mutex:
+            if event["kind"] == market.KIND and len(self._pending_publishes) >= 8:
+                raise TemporaryError("Nostr market publication deferred.")
             if len(self._pending_publishes) >= MAX_PENDING_PUBLISHES:
                 raise TemporaryError("Too many Nostr publications queued.")
-            self._pending_publishes[event["id"]] = PendingPublish(event)
+            self._pending_publishes[event["id"]] = PendingPublish(event, process_on_ack)
             self._seen_event_ids[event["id"]] = True
             while len(self._seen_event_ids) > MAX_SEEN_EVENT_IDS:
                 self._seen_event_ids.popitem(last=False)
         self._publish_wake.set()
+
+    def cancelMarketReports(self):
+        with self.mutex:
+            for event_id, pending in list(self._pending_publishes.items()):
+                if pending.is_market:
+                    pending.cancelled = True
+                    del self._pending_publishes[event_id]
+            self.market_cursor = (0, b"")
 
     def runPublisher(self) -> None:
         while not self._stop_event.is_set():
@@ -709,15 +751,29 @@ class NostrClient:
         now: float = time.time()
         with self.mutex:
             for event_id, pending in list(self._pending_publishes.items()):
+                # Our own relay echoes are deduplicated. Process an acknowledged
+                # revoke through the same signed-message path as a remote revoke.
+                if pending.accepted:
+                    try:
+                        self.recv_queue.put_nowait(pending.local_event)
+                    except Full:
+                        continue  # Retry delivery without publishing again.
+                    del self._pending_publishes[event_id]
+                    continue
                 if pending.expire_at is not None and pending.expire_at <= now:
                     del self._pending_publishes[event_id]
                     self.log.warning(
                         f"Nostr event {event_id} expired before a relay accepted it."
                     )
-            due = [p for p in self._pending_publishes.values() if p.retry_at <= now]
+            due = [
+                p for p in self._pending_publishes.values()
+                if not p.accepted and p.retry_at <= now
+            ]
         for pending in due:
             num_sent: int = 0
             for relay in self.relays:
+                if pending.cancelled:
+                    break  # Opt-out can occur after taking the queue snapshot.
                 if relay.send(pending.event_json):
                     relay.num_events_sent += 1
                     num_sent += 1

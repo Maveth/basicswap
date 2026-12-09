@@ -248,7 +248,7 @@ const AmmTablesManager = (function() {
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
                             </svg>
                             <p class="text-lg font-medium">No offers configured</p>
-                            <p class="text-sm text-gray-400 dark:text-gray-500 mt-1">Edit the AMM configuration to add offers</p>
+                            <p class="text-sm text-gray-400 dark:text-gray-500 mt-1">Choose Add offer template to set the coin, amount and price. You can save the template disabled and enable it when you are ready.</p>
                         </div>
                     </td>
                 </tr>
@@ -428,7 +428,7 @@ const AmmTablesManager = (function() {
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
                             </svg>
                             <p class="text-lg font-medium">No bids configured</p>
-                            <p class="text-sm text-gray-400 dark:text-gray-500 mt-1">Edit the AMM configuration to add bids</p>
+                            <p class="text-sm text-gray-400 dark:text-gray-500 mt-1">Choose Add bid template to set which offers to buy and the most you will pay.</p>
                         </div>
                     </td>
                 </tr>
@@ -636,7 +636,7 @@ const AmmTablesManager = (function() {
             return null;
         }
 
-        const ticker = getPriceKey(coinName);
+        const ticker = window.CoinManager.getSymbol(coinName) || getPriceKey(coinName);
         let coinPrice = null;
 
         if (typeof window.latestPrices[ticker] === 'number') {
@@ -668,7 +668,7 @@ const AmmTablesManager = (function() {
 
     async function fetchLatestPrices() {
         try {
-            const coins = 'BTC,BCH,DCR,DOGE,LTC,NMC,XMR,PART,WOW,FIRO,DASH,PIVX';
+            const coins = window.CoinManager.getAllCoins().map(coin => coin.symbol).join(',');
 
             const response = await fetch('/json/coinprices', {
                 method: 'POST',
@@ -1511,6 +1511,35 @@ const AmmTablesManager = (function() {
     const AmmOfferModeToggle = createOfferModeToggle('add-offer-mode', 'add-offer-total-to-sell-wrap');
     const AmmEditOfferModeToggle = createOfferModeToggle('edit-offer-mode', 'edit-offer-total-to-sell-wrap');
 
+    function setTradeLabels(panel, type) {
+        const isOffer = type === 'offer';
+        const label = field => document.querySelector(`label[for="${panel}-amm-${field}"]`);
+        label('coin-from').textContent = isOffer ? 'Coin you sell' : 'Coin you buy';
+        label('coin-to').textContent = isOffer ? 'Coin you receive' : 'Coin you pay';
+        label('amount').firstChild.nodeValue = isOffer ? 'Amount to sell per offer ' : 'Amount to buy per bid ';
+        label('rate').firstChild.nodeValue = isOffer ? 'Minimum received per coin sold ' : 'Maximum paid per coin bought ';
+    }
+
+    function setOfferMinimums(prefix, saved = {}) {
+        const select = document.getElementById(prefix + '-amm-coin-from');
+        const step = document.getElementById(prefix + '-offer-amount-step');
+        const minSwap = document.getElementById(prefix + '-offer-min-swap-amount');
+        const hint = document.getElementById(prefix + '-offer-minimum-hint');
+        function update() {
+            const minimum = window.AmmTemplateValidation.minimumFor(select.value);
+            for (const input of [step, minSwap]) {
+                if (!input.value || input.value === input.placeholder) input.value = minimum;
+                input.placeholder = minimum;
+            }
+            hint.textContent = minimum ? 'Minimum for ' + select.value + ': ' + minimum + '.' : '';
+        }
+        step.value = saved.amount_step ?? '';
+        minSwap.value = saved.min_swap_amount ?? '';
+        step.placeholder = minSwap.placeholder = '';
+        select.onchange = update;
+        update();
+    }
+
     function openAddModal(type) {
         debugLog(`Opening add modal for ${type}`);
 
@@ -1525,6 +1554,8 @@ const AmmTablesManager = (function() {
             }
             return;
         }
+
+        setTradeLabels('add', type);
 
         const modalTitle = document.getElementById('add-modal-title');
         if (modalTitle) {
@@ -1600,14 +1631,12 @@ const AmmTablesManager = (function() {
                 bidFields.classList.add('hidden');
             }
 
-            document.getElementById('add-amm-rate-label').textContent = 'Minimum Rate';
             document.getElementById('add-amm-rate').value = '0.0001';
             document.getElementById('add-offer-ratetweakpercent').value = '0';
             document.getElementById('add-offer-min-coin-from-amt').value = '';
             document.getElementById('add-offer-valid-seconds').value = '3600';
             document.getElementById('add-offer-address').value = 'auto';
-            document.getElementById('add-offer-min-swap-amount').value = '0.001';
-            document.getElementById('add-offer-amount-step').value = '0.001';
+            setOfferMinimums('add');
             document.getElementById('add-offer-lock-hours').value = '24';
 
             const offerModeSelect = document.getElementById('add-offer-mode');
@@ -1637,7 +1666,6 @@ const AmmTablesManager = (function() {
             if (bidFields) {
                 bidFields.classList.remove('hidden');
 
-                document.getElementById('add-amm-rate-label').textContent = 'Max Rate';
                 document.getElementById('add-amm-rate').value = '10000.0';
                 document.getElementById('add-bid-min-coin-to-balance').value = '1.0';
                 document.getElementById('add-bid-max-concurrent').value = '1';
@@ -1804,52 +1832,7 @@ const AmmTablesManager = (function() {
                     newItem.min_swap_amount = parseFloat(minSwapAmount);
                 }
 
-                const amountStep = parseFloat(document.getElementById('add-offer-amount-step').value);
-                const offerAmount = parseFloat(document.getElementById('add-amm-amount').value);
-
-                if (!amountStep) {
-                    if (window.showErrorModal) {
-                        window.showErrorModal('Validation Error', 'Offer Size Increment is required. This privacy feature prevents revealing your exact wallet balance.');
-                    } else {
-                        alert('Offer Size Increment is required. This privacy feature prevents revealing your exact wallet balance.');
-                    }
-                    return;
-                }
-
-                if (/^[0-9]*\.?[0-9]*$/.test(amountStep)) {
-                    if (amountStep <= 0) {
-                        if (window.showErrorModal) {
-                            window.showErrorModal('Validation Error', 'Offer Size Increment must be greater than zero.');
-                        } else {
-                            alert('Offer Size Increment must be greater than zero.');
-                        }
-                        return;
-                    }
-                    if (amountStep < 0.001) {
-                        if (window.showErrorModal) {
-                            window.showErrorModal('Validation Error', 'Offer Size Increment must be at least 0.001.');
-                        } else {
-                            alert('Offer Size Increment must be at least 0.001.');
-                        }
-                        return;
-                    }
-                    if (amountStep > offerAmount) {
-                        if (window.showErrorModal) {
-                            window.showErrorModal('Validation Error', `Offer Size Increment (${amountStep}) cannot be greater than the offer amount (${offerAmount}).`);
-                        } else {
-                            alert(`Offer Size Increment (${amountStep}) cannot be greater than the offer amount (${offerAmount}).`);
-                        }
-                        return;
-                    }
-                    newItem.amount_step = amountStep;
-                } else {
-                    if (window.showErrorModal) {
-                        window.showErrorModal('Validation Error', 'Invalid Offer Size Increment value. Please enter a valid decimal number.');
-                    } else {
-                        alert('Invalid Offer Size Increment value. Please enter a valid decimal number.');
-                    }
-                    return;
-                }
+                newItem.amount_step = Number(document.getElementById('add-offer-amount-step').value);
 
                 const attemptBidsFirst = document.getElementById('add-offer-attempt-bids-first');
                 if (attemptBidsFirst && attemptBidsFirst.checked) {
@@ -1996,6 +1979,8 @@ const AmmTablesManager = (function() {
                 return;
             }
 
+            setTradeLabels('edit', type);
+
             const modalTitle = document.getElementById('edit-modal-title');
             if (modalTitle) {
                 modalTitle.textContent = `Edit ${type.charAt(0).toUpperCase() + type.slice(1)}`;
@@ -2093,8 +2078,7 @@ const AmmTablesManager = (function() {
                 editSwapTypeEl.disabled = false;
                 editSwapTypeEl.value = item.swap_type || 'adaptor_sig';
                 editSwapTypeEl.dispatchEvent(new Event('change'));
-                document.getElementById('edit-offer-min-swap-amount').value = item.min_swap_amount || '0.001';
-                document.getElementById('edit-offer-amount-step').value = item.amount_step || '0.001';
+                setOfferMinimums('edit', item);
                 document.getElementById('edit-offer-lock-hours').value = item.lock_hours || '24';
                 const editAutomationStrategyElement = document.getElementById('edit-offer-automation-strategy');
                 if (editAutomationStrategyElement) {
@@ -2118,7 +2102,6 @@ const AmmTablesManager = (function() {
                 if (bidFields) {
                     bidFields.classList.remove('hidden');
 
-                    document.getElementById('edit-amm-rate-label').textContent = 'Max Rate';
 
                     document.getElementById('edit-amm-rate').value = item.max_rate || '';
                     document.getElementById('edit-bid-min-coin-to-balance').value = item.min_coin_to_balance || '';
@@ -2320,52 +2303,7 @@ const AmmTablesManager = (function() {
                     updatedItem.min_swap_amount = parseFloat(minSwapAmount);
                 }
 
-                const amountStep = parseFloat(document.getElementById('edit-offer-amount-step').value);
-                const offerAmount = parseFloat(document.getElementById('edit-amm-amount').value);
-
-                if (!amountStep) {
-                    if (window.showErrorModal) {
-                        window.showErrorModal('Validation Error', 'Offer Size Increment is required. This privacy feature prevents revealing your exact wallet balance.');
-                    } else {
-                        alert('Offer Size Increment is required. This privacy feature prevents revealing your exact wallet balance.');
-                    }
-                    return;
-                }
-
-                if (/^[0-9]*\.?[0-9]*$/.test(amountStep)) {
-                    if (amountStep <= 0) {
-                        if (window.showErrorModal) {
-                            window.showErrorModal('Validation Error', 'Offer Size Increment must be greater than zero.');
-                        } else {
-                            alert('Offer Size Increment must be greater than zero.');
-                        }
-                        return;
-                    }
-                    if (amountStep < 0.001) {
-                        if (window.showErrorModal) {
-                            window.showErrorModal('Validation Error', 'Offer Size Increment must be at least 0.001.');
-                        } else {
-                            alert('Offer Size Increment must be at least 0.001.');
-                        }
-                        return;
-                    }
-                    if (amountStep > offerAmount) {
-                        if (window.showErrorModal) {
-                            window.showErrorModal('Validation Error', `Offer Size Increment (${amountStep}) cannot be greater than the offer amount (${offerAmount}).`);
-                        } else {
-                            alert(`Offer Size Increment (${amountStep}) cannot be greater than the offer amount (${offerAmount}).`);
-                        }
-                        return;
-                    }
-                    updatedItem.amount_step = amountStep;
-                } else {
-                    if (window.showErrorModal) {
-                        window.showErrorModal('Validation Error', 'Invalid Offer Size Increment value. Please enter a valid decimal number.');
-                    } else {
-                        alert('Invalid Offer Size Increment value. Please enter a valid decimal number.');
-                    }
-                    return;
-                }
+                updatedItem.amount_step = Number(document.getElementById('edit-offer-amount-step').value);
 
                 const attemptBidsFirst = document.getElementById('edit-offer-attempt-bids-first');
                 if (attemptBidsFirst && attemptBidsFirst.checked) {
@@ -2532,11 +2470,10 @@ const AmmTablesManager = (function() {
                 if (window.ammTablesConfig) {
                     window.ammTablesConfig.configData = data.config_data || config;
                 }
-                notify(`${name || type} ${newEnabled ? 'enabled' : 'disabled'}.`, 'success');
-                if (type === 'offer' && !newEnabled) {
-                    (templateRuntime[list[index].id] || {}).offer_ids?.forEach(function(offerId) {
-                        fetch(`/json/revokeoffer/${offerId}`, { method: 'POST' });
-                    });
+                if (data.withdrawal_pending) {
+                    notify('Settings saved. Withdrawal is pending. Existing swaps can finish.', 'warning');
+                } else {
+                    notify(`${name || type} ${newEnabled ? 'enabled' : 'disabled'}.`, 'success');
                 }
                 updateTables();
                 refreshAfterSave();

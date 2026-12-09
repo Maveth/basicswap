@@ -16,8 +16,8 @@ import threading
 import urllib
 from urllib.request import urlopen
 
-from basicswap.basicswap import Coins
 from basicswap.basicswap_util import BidStates
+from basicswap.chainparams import Coins, chainparams, xmr_based_coins
 from basicswap.rpc import callrpc
 from basicswap.util import toBool
 from basicswap.util import toBool as make_boolean  # noqa: F401

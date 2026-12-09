@@ -44,6 +44,7 @@ from basicswap.util.rfc2440 import rfc2440_hash_password
 from basicswap.bin.run import (
     startDaemon,
     startXmrWalletDaemon,
+    xmrWalletDaemonOptions,
     getCoreBinName,
     getCoreBinArgs,
     getWalletBinName,
@@ -1049,6 +1050,7 @@ def initialise_wallets(
                             coin_settings["datadir"],
                             coin_settings["bindir"],
                             filename,
+                            xmrWalletDaemonOptions(swap_client, c, coin_settings),
                         )
                     )
             elif coin_settings["manage_daemon"]:
@@ -2314,6 +2316,9 @@ def main():
             "zmq_client_pubkey": base64.b64encode(zmq_client_pubkey).decode("utf-8"),
             "zmq_server_pubkey": base64.b64encode(zmq_server_pubkey).decode("utf-8"),
         }
+
+        if chain == "mainnet":
+            settings["market_sided_fill_publish_from"] = int(time.time()) + 1
 
         wshost: str = extra_opts.get("wshost", htmlhost)
         if wshost != "none":

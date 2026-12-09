@@ -18,6 +18,7 @@ from basicswap.interface.electrum_blockchain import (
 )
 from basicswap.interface.btcb2.chainparams import FORK_HEIGHT, BTCB2_FORK_HASH
 from basicswap.interface.btcb2.headers import BTCB2HeaderNet, tagged_hash
+from basicswap.interface.btcb2.wallet import mature_reward
 from basicswap.util import TemporaryError, ensure
 
 
@@ -29,6 +30,85 @@ class BTCB2Interface(BTCInterface):
         return Coins.BTCB2
 
     getAlternateRPCSeedID = BTCInterface._getRPCSeedHash
+
+    def getSpendableBalance(self) -> int:
+        if not self.useBackend():
+            return super().getSpendableBalance()
+        try:
+            return sum(output["value"] for output in self.getSpendableOutputs())
+        except TemporaryError:
+            raise
+        except Exception as e:
+            raise TemporaryError(
+                "Could not check spendable XBT outputs. Try again once Electrum is ready."
+            ) from e
+
+    def getWalletInfo(self):
+        info = super().getWalletInfo()
+        if self.useBackend() and info.get("syncing"):
+            # The legacy address cache contains gross balances, including rewards.
+            info = dict(info, balance=0)
+        return info
+
+    def _electrumProofAddress(self, wm, amount_for):
+        addresses = wm.getAllAddresses(
+            self.coin_type(), include_internal=False, watch_only_require_key=True
+        )
+        totals = {}
+        for row in self._backend.getUnspentOutputs(addresses, min_confirmations=1):
+            if not wm.isUTXOLocked(self.coin_type(), row["txid"], row["vout"]):
+                addr = row["address"]
+                totals[addr] = totals.get(addr, 0) + row["value"]
+        return next(
+            ((addr, total) for addr, total in totals.items() if total >= amount_for),
+            None,
+        )
+
+    def _listUtxosElectrum(self):
+        wm = self.getWalletManager()
+        addresses = wm.getSignableAddresses(self.coin_type())
+        internal = set(wm.getInternalAddresses(self.coin_type()))
+        rows = self._backend.getUnspentOutputs(addresses)
+        for row in rows:
+            row["amount"] = row["value"] / self.COIN()
+            row["spendable"] = (
+                row["confirmations"] > 0 or row["address"] in internal
+            ) and not wm.isUTXOLocked(self.coin_type(), row["txid"], row["vout"])
+        return rows
+
+    def rewardIsMature(self, backend, row):
+        height = row["height"]
+        if not self.useBackend():
+            # A light-wallet sweep can run after switching back to node RPC.
+            out = self.rpc("gettxout", [row["txid"], row["vout"]])
+            if not out or not out["coinbase"]:
+                return False
+            depth = out["confirmations"]
+            tip = self.rpc("getblockheader", [out["bestblock"]])
+            if tip["height"] - depth + 1 != height:
+                return False
+            return mature_reward(
+                self._network,
+                height,
+                depth,
+                lambda: self.getBlockHeaderFromHeight(height - 1)["mediantime"],
+            )
+
+        with self._header_sync_lock:
+            sync = self._headerChainElectrum(backend)
+            chain = sync.bc_mgr.get_best_chain()
+            if self._verifyTxMerkleElectrum(backend, row["txid"], height) is not True:
+                raise TemporaryError("XBT mining reward inclusion is not verified")
+            depth = min(row["confirmations"], chain.height() - height + 1)
+
+            def parent_mtp():
+                mtp = self._medianTimePastElectrum(backend, height - 1)
+                if mtp is None:
+                    raise TemporaryError("Missing XBT mining reward parent headers")
+                return mtp
+
+            return mature_reward(self._network, height, depth, parent_mtp)
+
 
     def setBackend(self, backend) -> None:
         super().setBackend(backend)

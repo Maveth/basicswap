@@ -4,6 +4,8 @@ const ApiManager = (function() {
         isInitialized: false
     };
 
+    const pendingHistory = new Map();
+
     function getConfig() {
         return window.config || window.ConfigManager || {
             requestTimeout: 60000,
@@ -283,40 +285,27 @@ const ApiManager = (function() {
                 coinSymbols = [coinSymbols];
             }
 
-            return this.rateLimiter.queueRequest('prices', async () => {
-                try {
-                    let days;
-                    if (resolution === 'day') {
-                        days = 1;
-                    } else if (resolution === 'year') {
-                        days = 365;
-                    } else {
-                        days = 180;
-                    }
+            const coins = coinSymbols.join(',');
+            const days = { day: 1, sixMonths: 180, year: 365 }[resolution];
+            if (!days) throw new Error('Unknown historical price range');
+            const key = `${coins}:${days}`;
+            if (pendingHistory.has(key)) return pendingHistory.get(key);
 
-                    const response = await this.makeRequest('/json/coinhistory', 'POST', {}, {
-                        coins: coinSymbols.join(','),
-                        days: days,
-                        source: 'coingecko.com',
-                        ttl: 3600
-                    });
-
-                    if (!response) {
-                        console.error('No response from backend');
-                        throw new Error('Invalid response from backend');
-                    }
-
-                    if (!response.data) {
-                        console.error('Response missing data field:', response);
-                        throw new Error('Invalid response from backend');
-                    }
-
-                    return response.data;
-                } catch (error) {
-                    console.error('Error fetching historical data:', error);
-                    throw error;
-                }
-            });
+            // A failing market must not block another asset or the next attempt.
+            const request = fetch('/json/coinhistory', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ coins, days, ttl: 3600, market_chart: "1" }),
+                signal: AbortSignal.timeout(15000)
+            }).then(async response => {
+                if (!response.ok) throw new Error(`Price history returned HTTP ${response.status}`);
+                const result = await response.json();
+                if (!result.data) throw new Error('Missing historical prices');
+                return result.data;
+            }).finally(() => pendingHistory.delete(key));
+            pendingHistory.set(key, request);
+            return request;
         },
 
         dispose: function() {

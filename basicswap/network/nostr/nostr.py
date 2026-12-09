@@ -10,6 +10,7 @@ import traceback
 
 from coincurve.keys import PrivateKey
 
+from basicswap.basicswap_util import MessageTypes
 from basicswap.network.nostr.client import (
     DEFAULT_BROADCAST_TAG,
     NostrClient,
@@ -76,6 +77,10 @@ def initialiseNostrNetwork(self, network_config) -> None:
         socks_proxy=socks_proxy,
         abort_event=self.delay_event,
     )
+    if self.chain == "mainnet":
+        from .market import MarketReports
+
+        client.market_reports = MarketReports(network_config.get("market_authors", []))
     plaintext_relays = client.getPlaintextRelays()
     if len(plaintext_relays) > 0 and socks_proxy is None:
         self.log.warning(
@@ -121,6 +126,7 @@ def publishNostrSmsg(
     network,
     smsg_msg: bytes,
     sign_privkey: bytes = None,
+    process_on_ack: bool = False,
 ) -> None:
     client: NostrClient = network["client"]
     expiration: int = smsgGetTimestamp(smsg_msg) + smsgGetTTL(smsg_msg)
@@ -129,7 +135,7 @@ def publishNostrSmsg(
         expiration=expiration,
         sign_privkey=sign_privkey,
     )
-    client.publishEvent(event)
+    client.publishEvent(event, process_on_ack=process_on_ack)
     self.num_nostr_messages_sent += 1
 
 
@@ -164,16 +170,22 @@ def sendNostrMsg(
     )
     smsg_id = smsgGetID(smsg_msg)
 
-    publishNostrSmsg(self, network, smsg_msg, sign_privkey=sign_privkey)
+    publishNostrSmsg(
+        self,
+        network,
+        smsg_msg,
+        sign_privkey=sign_privkey,
+        process_on_ack=payload[:1] == bytes([MessageTypes.OFFER_REVOKE]),
+    )
 
     if return_msg:
         return smsg_id, smsg_msg
     return smsg_id
 
 
-def forwardNostrMsg(self, network, smsg_msg: bytes) -> bytes:
+def forwardNostrMsg(self, network, smsg_msg: bytes, process_on_ack: bool = False) -> bytes:
     smsg_id = smsgGetID(smsg_msg)
-    publishNostrSmsg(self, network, smsg_msg)
+    publishNostrSmsg(self, network, smsg_msg, process_on_ack=process_on_ack)
     return smsg_id
 
 

@@ -451,6 +451,7 @@ class AmmControlTest(unittest.TestCase):
                 (b"start=1&formid=csrf-token.n1", True),
             ):
                 swap_client = mock.MagicMock()
+                swap_client.chain = "mainnet"
                 swap_client.data_dir = data_dir
                 swap_client.debug = False
                 swap_client.settings = {"amm_autostart": True}

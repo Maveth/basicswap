@@ -350,6 +350,28 @@ class TestNostrInboundGates(unittest.TestCase):
         with self.assertRaisesRegex(TemporaryError, "Too many"):
             client.publishEvent(client.buildEvent("ZnVsbA=="))
 
+    def test_local_delivery_waits_for_acceptance_and_queue_space(self):
+        from queue import Queue
+
+        client = self.makeClient()
+        client.recv_queue = Queue(maxsize=1)
+        event = client.buildEvent("cmV2b2tl")
+        client.publishEvent(event, process_on_ack=True)
+        relay = client.relays[0]
+        client.receiveOK(relay.url, event["id"], False, "retry")
+        client.publishPending()
+        assert client.queue_get() is None
+        client.recv_queue.put_nowait("busy")
+        client.receiveOK(relay.url, event["id"], True, "")
+        client.receiveOK(relay.url, event["id"], True, "")
+        client.publishPending()
+        assert client.queue_get() == "busy"
+        client.publishPending()
+        assert client.queue_get() == event
+        client.publishPending()
+        assert client.queue_get() is None
+        assert client.num_messages_sent == 1
+
     def test_published_ids_stay_within_seen_limit(self):
         from unittest import mock
 
@@ -708,6 +730,19 @@ class TestNostrClientRelay(unittest.TestCase):
         finally:
             client_a.stop()
             client_b.stop()
+
+    def test_acknowledged_publication_reaches_both_clients(self):
+        sender = self.makeClient()
+        peer = self.makeClient()
+        try:
+            event = sender.buildEvent("cmV2b2tl", expiration=int(time.time()) + 600)
+            sender.publishEvent(event, process_on_ack=True)
+            assert self.waitForEvent(sender) == event
+            assert self.waitForEvent(peer) == event
+            assert sender.queue_get() is None
+        finally:
+            sender.stop()
+            peer.stop()
 
     def test_socks_proxy(self):
         # Relay connections go through the configured SOCKS5 proxy

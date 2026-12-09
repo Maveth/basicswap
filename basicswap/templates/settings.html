@@ -764,6 +764,32 @@
   </div>
 
   <div class="tab-content{% if current_tab != 'general' %} hidden{% endif %}" id="general" role="tabpanel" aria-labelledby="general-tab">
+   {% if general_settings.market_reporting_available %}
+   <form method="post" class="mb-6 p-6 bg-coolGray-100 dark:bg-gray-500 rounded-xl">
+    <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
+     <input type="checkbox" name="report_individual_fills" value="true" aria-describedby="market-reporting-help"{% if general_settings.report_individual_fills %} checked{% endif %}>
+     Publish completed swaps from my offers (maker)
+    </label>
+    <p id="market-reporting-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Public Nostr reports include the pair, amounts, maker direction, settlement time and fill ID for XBT/BTC, XBT/USDC (Arc) and XBT/XMR. Enabled on new mainnet installations. Turn this off to stop all new reports.</p>
+    <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
+     <input type="checkbox" name="report_taker_fills" value="true" aria-describedby="market-participant-help"{% if general_settings.report_taker_fills %} checked{% endif %}>
+     Also publish swaps from offers I take (taker)
+    </label>
+    <p id="market-participant-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Applies to future swaps on compatible offers while maker reporting is on. If both participants report, the shared fill ID links their reports and the chart counts one trade.</p>
+    <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
+     <input type="checkbox" name="per_swap_reporting_key" value="true" aria-describedby="market-key-help"{% if general_settings.per_swap_reporting_key %} checked{% endif %}>
+     Use a separate reporting key for each new v3 swap
+    </label>
+    <p id="market-key-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Each compatible swap gets its own public reporting key. Older offers use your usual Nostr key. Amounts, timing and relay connections can still link activity. Charts restricted to your usual key will miss these reports.</p>
+    <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
+     <input type="checkbox" name="share_xbt_reference" value="true" aria-describedby="market-reference-warning"{% if general_settings.share_xbt_reference %} checked{% endif %}>
+     Include XBT transaction IDs in future reports
+    </label>
+    <p id="market-reference-warning" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Publish the XBT lock transaction, output number and spending transaction so readers can verify the amount. Anyone can trace the linked addresses, even with a separate reporting key. Published copies may remain public.</p>
+    <input type="hidden" name="formid" value="{{ form_id }}">
+    <button name="apply_fill_reporting" value="Apply" type="submit" class="mt-4 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg">Save reporting preference</button>
+   </form>
+   {% endif %}
    <form method="post" id="general-form">
     <div class="space-y-6">
 

@@ -9,10 +9,12 @@ import json
 import math
 import time
 import urllib.error
+from functools import partial
 
 from .basicswap_util import fiatTicker
 from .chainparams import Coins, Fiat, chainparams
 from .util import ensure
+from .interface.btcb2.oracle import NONKYC_BTC, NONKYC_USDT, XBT_LIVE, market_quote
 
 rate_sources_ordered = (
     "coingecko.com",
@@ -21,9 +23,11 @@ rate_sources_ordered = (
     "hyperliquid.xyz",
     "mexc.com",
     "coinlore.com",
+    XBT_LIVE,
+    NONKYC_USDT,
+    NONKYC_BTC,
     "coinpaprika.com",
     "neroswap.com",
-    "xbt.live",
 )
 
 rate_source_names = {
@@ -35,7 +39,9 @@ rate_source_names = {
     "coinlore.com": "CoinLore",
     "coinpaprika.com": "CoinPaprika",
     "neroswap.com": "neroswap",
-    "xbt.live": "XBT.live (BTCB2)",
+    NONKYC_USDT: "NonKYC XBT/USDT",
+    NONKYC_BTC: "NonKYC XBT/BTC",
+    XBT_LIVE: "XBT.live (NonKYC XBT/USDT)",
 }
 
 
@@ -318,20 +324,17 @@ def fetchNeroswapRates(
     return rates
 
 
-def fetchXbtLiveRates(swap_client, coins_list, currency_to, oldest_valid_update):
+def fetchXbtMarket(source, swap_client, coins_list, currency_to, oldest_valid_update):
     if Coins.BTCB2 not in coins_list or currency_to != Fiat.USD:
         return {}
-    headers = {"User-Agent": "BasicSwap", "Accept": "application/json"}
-    data = json.loads(
-        swap_client.readURL("https://xbt.live/api/price", timeout=5, headers=headers)
-    )
-    updated = data["updated"] / 1000
-    if not oldest_valid_update <= updated <= time.time() + 60:
-        return {}
-    return {Coins.BTCB2: (data["price"], data.get("stats24", {}).get("volUsd"), None)}
+    quote = market_quote(swap_client.readURL, source, oldest_valid_update)
+    return {Coins.BTCB2: quote} if quote is not None else {}
 
 
 oracle_fetchers = {
+    NONKYC_USDT: partial(fetchXbtMarket, NONKYC_USDT),
+    NONKYC_BTC: partial(fetchXbtMarket, NONKYC_BTC),
+    XBT_LIVE: partial(fetchXbtMarket, XBT_LIVE),
     "coingecko.com": fetchCoinGeckoRates,
     "kraken.com": fetchKrakenRates,
     "kucoin.com": fetchKuCoinRates,
@@ -340,5 +343,4 @@ oracle_fetchers = {
     "coinlore.com": fetchCoinLoreRates,
     "coinpaprika.com": fetchCoinPaprikaRates,
     "neroswap.com": fetchNeroswapRates,
-    "xbt.live": fetchXbtLiveRates,
 }

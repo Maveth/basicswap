@@ -14,21 +14,23 @@
 {% include 'inc_messages.html' %}
 
 {% if show_chart %}
-<section class="relative hidden md:block">
+<section class="relative">
   <div class="px-6 py-0 mt-5 h-full overflow-hidden">
     <div class="pb-6 border-coolGray-100">
       <div class="flex flex-wrap items-center justify-between">
         <div class="w-full pt-2">
           <div class="lg:container mx-auto">
             <div class="pt-6 pb-8 bg-coolGray-100 dark:bg-gray-500 rounded-xl container-to-blur">
-              <div class="flex justify-between items-center mb-4 mr-10 ml-10">
-                <div class="flex items-center justify-between">
-                  <h2 class="text-xl font-bold dark:text-white" id="chart-title">Price Chart</h2>
+              <div class="flex flex-wrap gap-2 justify-between items-center mb-4 mx-3 md:mx-10">
+                <div class="flex flex-wrap gap-2 items-center justify-between">
+                  <h2 class="text-xl font-bold dark:text-white" id="chart-title">{{ 'Price Chart' if historical_chart_coins else 'Market prices' }}</h2>
+                  {% if historical_chart_coins %}
                   <div class="flex items-center space-x-4">
                     <button id="resolution-year" class="ml-5 resolution-button">1Y</button>
                     <button id="resolution-sixMonths" class="resolution-button">6M</button>
                     <button id="resolution-day" class="resolution-button">24H</button>
                   </div>
+                  {% endif %}
                 </div>
                 <div class="flex items-center">
                   <span id="load-time hidden" class="mr-2 text-sm text-gray-600 dark:text-gray-300"></span>
@@ -63,14 +65,22 @@
                   </button>
                 </div>
               </div>
-              <div class="w-full mt-6 ml-6 mr-10 overflow-x-auto">
-                <div class="chart-container relative" style="max-width: 96%; height: 250px;">
+              {% if historical_chart_coins %}
+              <div class="w-full mt-6 px-3 md:px-6">
+                <div class="chart-container relative" style="width: 100%; height: 250px;">
                   <div id="chart-loader" class="absolute inset-0 flex items-center justify-center z-10 bg-coolGray-100 dark:bg-gray-500">
                     <div style="width: 300px; height: 4px; background-color: #3B82F6;" class="rounded-full animate-pulse"></div>
                   </div>
                   <canvas id="coin-chart"></canvas>
                 </div>
+                <p id="xbt-history-source" hidden class="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                  The chart starts with prices from <a class="underline" href="https://xbt.live/" target="_blank" rel="noopener noreferrer">XBT.live</a>.
+                  Orange points show where completed swaps reported by BasicSwap makers contribute to the hourly price.
+                  Each combines the average swap price with the NonKYC XBT/USDT close, weighted by each source's XBT volume that hour.
+                  <span id="xbt-history-coverage"></span>
+                </p>
               </div>
+              {% endif %}
             </div>
           </div>
           <div id="error-overlay" class="notice-overlay hidden absolute inset-0 bg-opacity-30 backdrop-blur-sm flex items-center justify-center">
@@ -108,8 +118,8 @@
     'XMR': {'name': 'Monero', 'symbol': 'XMR', 'image': 'Monero.png', 'show': true},
     'PART': {'name': 'Particl', 'symbol': 'PART', 'image': 'Particl.png', 'show': true},
     'LTC': {'name': 'Litecoin', 'symbol': 'LTC', 'image': 'Litecoin.png', 'show': true},
-    'BTCB2': {'name': 'Bitcoin Blake2b', 'symbol': 'BTCB2', 'image': 'Bitcoin-Blake2b.png', 'show': true},
     'BCH': {'name': 'Bitcoin Cash', 'symbol': 'BCH', 'image': 'Bitcoin-Cash.png', 'show': true},
+    'BTCB2': {'name': 'XBT', 'symbol': 'XBT', 'image': 'Bitcoin-Blake2b.png', 'show': true},
     'FIRO': {'name': 'Firo', 'symbol': 'FIRO', 'image': 'Firo.png', 'show': true},
     'PIVX': {'name': 'PIVX', 'symbol': 'PIVX', 'image': 'PIVX.png', 'show': true},
     'DASH': {'name': 'Dash', 'symbol': 'DASH', 'image': 'Dash.png', 'show': true},
@@ -123,7 +133,7 @@
     'WOW': {'name': 'Wownero', 'symbol': 'WOW', 'image': 'Wownero.png', 'show': true}
     }
   %}
-  {% set custom_order = ['BTC', 'ETH', 'XMR', 'PART', 'LTC', 'BTCB2', 'BCH', 'USDT0_STABLE', 'USDC_ARC', 'FIRO', 'PIVX', 'DASH', 'DOGE', 'DCR', 'NMC', 'ZANO', 'WOW'] %}
+  {% set custom_order = ['BTC', 'ETH', 'XMR', 'PART', 'LTC', 'BCH', 'BTCB2', 'USDT0_STABLE', 'USDC_ARC', 'FIRO', 'PIVX', 'DASH', 'DOGE', 'DCR', 'NMC', 'ZANO', 'WOW'] %}
 
   {% if enabled_chart_coins is string %}
     {% if enabled_chart_coins == "" %}
@@ -140,7 +150,7 @@
   {% for coin_symbol in custom_order %}
     {% if coin_symbol in display_coins and coin_data[coin_symbol]['show'] %}
     <div class="w-full sm:w-1/2 md:w-1/4 lg:w-1/5 xl:w-1/6 p-3" id="{{ coin_symbol.lower() }}-container">
-        <div class="px-5 py-3 h-full bg-coolGray-100 dark:bg-gray-500 rounded-2xl dark:text-white {% if coin_symbol == 'BTC' %}active-container{% endif %}" style="min-height: 180px;">
+        <div class="relative px-5 py-3 h-full bg-coolGray-100 dark:bg-gray-500 rounded-2xl dark:text-white" style="min-height: 180px;">
          <div class="flex items-center h-10">
           <img src="/static/images/coins/{{ coin_data[coin_symbol]['image'] }}" class="rounded-xl" style="width: 28px; height: 28px; object-fit: contain;" alt="{{ coin_data[coin_symbol]['name'] }}">
           <p class="ml-1 text-black text-sm dark:text-white">
@@ -155,11 +165,7 @@
           </p>
           <div class="flex items-center text-sm">
            <div class="w-auto">
-            {% if coin_symbol == 'BTCB2' %}
-            <a href="https://xbt.live/" target="_blank" rel="noopener noreferrer" class="text-xs underline">Data: xbt.live</a>
-            {% else %}
             <div id="{{ coin_symbol.lower() }}-price-change-container" class="w-auto p-1"></div>
-            {% endif %}
            </div>
           </div>
           {% if coin_symbol != 'BTC' %}
@@ -172,7 +178,13 @@
            <span class="bold mr-2 ml-1">VOL:</span>
            <span id="{{ coin_symbol.lower() }}-volume-24h"></span>
           </div>
+          {% if coin_symbol not in historical_chart_coins %}
+          <p class="mt-2 text-xs text-gray-600 dark:text-gray-300">Spot price only</p>
+          {% endif %}
          </div>
+         {% if coin_symbol in historical_chart_coins %}
+         <button type="button" class="absolute inset-0 w-full h-full rounded-2xl" data-chart-coin="{{ coin_symbol }}" aria-label="Show {{ coin_data[coin_symbol]['name'] }} price history" aria-controls="coin-chart" aria-pressed="false"></button>
+         {% endif %}
         </div>
     </div>
     {% endif %}
@@ -321,7 +333,7 @@
           <table class="w-full min-w-max">
             <thead class="uppercase">
               <tr>
-                <th class="p-0" data-sortable="true" data-column-index="0">
+                <th class="p-0">
                   <div class="py-3 pl-4 justify-center rounded-tl-xl bg-coolGray-200 dark:bg-gray-600">
                     <span class="text-sm mr-1 text-gray-600 dark:text-gray-300 font-semibold"></span>
                   </div>
@@ -329,7 +341,7 @@
                 <th class="p-0" data-sortable="true" data-column-index="0">
                   <div class="py-3 pl-4 justify-center bg-coolGray-200 dark:bg-gray-600">
                     <span class="text-sm mr-1 text-gray-600 dark:text-gray-300 font-semibold">Time</span>
-                     <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-0">↓</span>
+                     <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-0" aria-hidden="true">&#8597;</span>
                   </div>
                 </th>
                 <th class="p-0 hidden xl:block">
@@ -363,13 +375,13 @@
                 <th class="p-0" data-sortable="true" data-column-index="6">
                   <div class="py-3 px-4 bg-coolGray-200 dark:bg-gray-600 text-right flex items-center justify-end">
                     <span class="text-sm text-gray-600 dark:text-gray-300 font-semibold">Rate</span>
-                    <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-6">↓</span>
+                    <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-6" aria-hidden="true">&#8597;</span>
                   </div>
                 </th>
                 <th class="p-0" data-sortable="true" data-column-index="7">
                   <div class="py-3 bg-coolGray-200 dark:bg-gray-600 text-center flex items-center justify-center">
                     <span class="text-sm text-gray-600 dark:text-gray-300 font-semibold">Market +/-</span>
-                    <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-7">↓</span>
+                    <span class="sort-icon ml-1 text-gray-600 dark:text-gray-400" id="sort-icon-7" aria-hidden="true">&#8597;</span>
                   </div>
                 </th>
                 <th class="p-0">
@@ -418,6 +430,6 @@
 </section>
 
 <input type="hidden" name="formid" value="{{ form_id }}">
-<script src="/static/js/pages/offers-page.js"></script>
+<script src="/static/js/pages/offers-page.js?v={{ static_v }}"></script>
 
  {% include 'footer.html' %}

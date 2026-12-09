@@ -13,8 +13,9 @@ BTCB2_FORK_HASH = "0000000000000050c1e5f69672f459293be14f46e5a494e7a8c8541396f18
 params = {
     "name": "bitcoinblake2b",
     "display_name": "Bitcoin Blake2b",
+    "display_ticker": "XBT",
     "ticker": "BTCB2",
-    "rate_ids": {"xbt.live": "BTCB2"},
+    "rate_ids": {"coinpaprika.com": "btcb2-bitcoin-blake2b", "xbt.live": "BTCB2"},
     "core_binname": "bitcoind",
     "cli_binname": "bitcoin-cli",
     "message_magic": "Bitcoin Signed Message:\n",

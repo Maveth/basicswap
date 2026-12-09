@@ -125,24 +125,9 @@ function handleNewOfferAddress() {
 
     function loadInitialAddress() {
         const savedAddress = Storage.get(STORAGE_KEY);
-        if (savedAddress) {
-            try {
-                selectElement.value = savedAddress.value;
-            } catch (e) {
-                selectFirstAddress();
-            }
-        } else {
-            selectFirstAddress();
-        }
-    }
-
-    function selectFirstAddress() {
-        if (selectElement.options.length > 1) {
-            const firstOption = selectElement.options[1];
-            if (firstOption) {
-                selectElement.value = firstOption.value;
-                saveAddress(firstOption.value, firstOption.text);
-            }
+        if (selectElement.value === '-1' && savedAddress &&
+            Array.from(selectElement.options).some(option => option.value === savedAddress.value)) {
+            selectElement.value = savedAddress.value;
         }
     }
 

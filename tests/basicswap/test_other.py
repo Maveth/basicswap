@@ -2699,26 +2699,35 @@ class Test(unittest.TestCase):
         script = os.path.join(
             os.path.dirname(__file__), "..", "..", "scripts", "createoffers.py"
         )
-        with open(script) as fp:
-            tree = ast.parse(fp.read())
+        from basicswap import amm_safety
+
         requests = set()
-        for node in ast.walk(tree):
-            if not (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id in ("read_json_api", "read_json_api_wallet")
-            ):
-                continue
-            arg = node.args[0]
-            if isinstance(arg, ast.Constant):
-                path = arg.value
-            elif isinstance(arg, ast.JoinedStr):
-                path = "".join(
-                    v.value if isinstance(v, ast.Constant) else "x" for v in arg.values
-                )
-            else:
-                path = arg.func.value.value.replace("{}", "x")
-            requests.add(("POST" if len(node.args) > 1 else "GET", path))
+        for filename in (script, amm_safety.__file__):
+            with open(filename) as fp:
+                tree = ast.parse(fp.read())
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = getattr(node.func, "id", getattr(node.func, "attr", None))
+                if name in ("list_rows", "submit"):
+                    arg = node.args[1 if name == "list_rows" else 3]
+                    method = "POST"
+                elif name in ("read_json_api", "read_json_api_wallet", "api"):
+                    arg = node.args[0]
+                    if isinstance(arg, ast.Name) and arg.id == "endpoint":
+                        continue  # submit/list_rows call sites supply this route
+                    method = "POST" if len(node.args) > 1 else "GET"
+                else:
+                    continue
+                if isinstance(arg, ast.Constant):
+                    path = arg.value
+                elif isinstance(arg, ast.JoinedStr):
+                    path = "".join(v.value if isinstance(v, ast.Constant) else "x" for v in arg.values)
+                elif isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add):
+                    path = arg.left.value + "x"
+                else:
+                    path = arg.func.value.value.replace("{}", "x")
+                requests.add((method, path))
         assert len(requests) > 10
         for method, path in requests:
             assert amm_request_allowed(method, ["", "json"] + path.split("/")), (

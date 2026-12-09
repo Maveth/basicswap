@@ -147,6 +147,16 @@ class FullNodeBackend(WalletBackend):
                 raise
 
 
+def make_electrum_backend(interface, coin_type, log, **kwargs):
+    from basicswap.chainparams import Coins
+
+    if coin_type == Coins.BTCB2:
+        from basicswap.interface.btcb2.wallet import XBTElectrumBackend
+
+        return XBTElectrumBackend(coin_type, log, wallet=interface, **kwargs)
+    return ElectrumBackend(coin_type, log, **kwargs)
+
+
 class ElectrumBackend(WalletBackend):
     raw_transaction_details = None
     header_tip = None
@@ -778,6 +788,7 @@ class ElectrumBackend(WalletBackend):
                             "txid": utxo.get("tx_hash"),
                             "vout": utxo.get("tx_pos"),
                             "value": utxo.get("value", 0),
+                            "height": height,
                             "confirmations": confirmations,
                         }
                     )

@@ -1,5 +1,6 @@
 const chartConfig = window.config.chartConfig;
 const coins = window.config.coins;
+const chartButtons = document.querySelectorAll('[data-chart-coin]');
 
 const logger = {
   log: (message) => console.log(`[AppLog] ${new Date().toISOString()}: ${message}`),
@@ -84,6 +85,24 @@ const api = {
                 }
             });
 
+            // The XBT chart uses USD observations. A change quoted in BTC would
+            // describe a different market from the dollar price on this card.
+            if (transformedData.btcb2) {
+                try {
+                    const history = await Api.fetchHistoricalData(['BTCB2'], 'day');
+                    const first = history.BTCB2?.[0];
+                    const age = first ? Date.now() - first[0] : 0;
+                    // XBT.live samples about every 15 minutes. A partial day
+                    // (e.g. after a feed outage) cannot describe a 24h change.
+                    if (first?.[1] > 0 && Math.abs(age - 86400000) <= 1800000) {
+                        const spot = transformedData.btcb2.current_price;
+                        transformedData.btcb2.price_change_percentage_24h = (spot / first[1] - 1) * 100;
+                    }
+                } catch (error) {
+                    logger.warn('XBT 24-hour price history unavailable:', error.message);
+                }
+            }
+
             return transformedData;
         } catch (error) {
             console.error('Error in fetchPriceDataXHR:', error);
@@ -91,7 +110,7 @@ const api = {
         }
     },
 
-    fetchHistoricalDataXHR: async (coinSymbols) => {
+    fetchHistoricalDataXHR: async (coinSymbols, resolution) => {
         if (!Array.isArray(coinSymbols)) {
             coinSymbols = [coinSymbols];
         }
@@ -99,20 +118,16 @@ const api = {
         const results = {};
 
         try {
-            if (!NetworkManager.isOnline()) {
-                throw new Error('Network is offline');
-            }
-
             const historicalData = await Api.fetchHistoricalData(
                 coinSymbols,
-                window.config.currentResolution
+                resolution
             );
 
             Object.keys(historicalData).forEach(coin => {
-                if (historicalData[coin]) {
+                if (Array.isArray(historicalData[coin]) && historicalData[coin].length >= 2) {
                     results[coin] = historicalData[coin];
 
-                    const cacheKey = `historical_${coin}_${window.config.currentResolution}`;
+                    const cacheKey = coin === 'BTCB2' ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
                     CacheManager.set(cacheKey, historicalData[coin], 'historical');
                 }
             });
@@ -121,10 +136,8 @@ const api = {
         } catch (error) {
             console.error('Error fetching historical data:', error);
 
-            NetworkManager.handleNetworkError(error);
-
             for (const coin of coinSymbols) {
-                const cacheKey = `historical_${coin}_${window.config.currentResolution}`;
+                const cacheKey = coin === 'BTCB2' ? `historical_XBT_volume_v2_${resolution}` : `historical_${coin}_${resolution}`;
                 const cachedData = CacheManager.get(cacheKey);
                 if (cachedData) {
                     results[coin] = cachedData.value;
@@ -193,7 +206,7 @@ const ui = {
       }
     }
 
-    priceChange1d = data.price_change_percentage_24h || 0;
+    priceChange1d = data.price_change_percentage_24h ?? null;
     volume24h = (data.total_volume !== undefined && data.total_volume !== null) ? data.total_volume : null;
     if (isNaN(priceUSD) || isNaN(priceBTC)) {
       throw new Error(`Invalid numeric values in data for ${coin}`);
@@ -326,14 +339,11 @@ const ui = {
     return price.toFixed(0);
   },
 
-  setActiveContainer: (containerId) => {
-    const containerIds = ['btc', 'xmr', 'part', 'pivx', 'firo', 'dash', 'ltc', 'doge', 'eth', 'dcr', 'nmc', 'zano', 'wow', 'bch'].map(id => `${id}-container`);
-    containerIds.forEach(id => {
-      const container = document.getElementById(id);
-      if (container) {
-        const innerDiv = container.querySelector('div');
-        innerDiv.classList.toggle('active-container', id === containerId);
-      }
+  setActiveContainer: (symbol) => {
+    chartButtons.forEach(button => {
+      const selected = button.dataset.chartCoin === symbol;
+      button.setAttribute('aria-pressed', String(selected));
+      button.parentElement.classList.toggle('active-container', selected);
     });
   },
 
@@ -393,7 +403,7 @@ const ui = {
 
 const chartModule = {
   chart: null,
-  currentCoin: 'BTC',
+  currentCoin: coins.find(coin => document.querySelector(`[data-chart-coin="${coin.symbol}"]`))?.symbol || null,
   hasChartData: false,
   loadStartTime: 0,
   chartRefs: new WeakMap(),
@@ -489,7 +499,8 @@ destroyChart: function() {
           backgroundColor: gradient,
           tension: 0.4,
           fill: true,
-          pointRadius: 2,
+          pointRadius: ctx => ctx.raw?.volume ? 5 : 2,
+          pointBackgroundColor: ctx => ctx.raw?.volume ? '#ed8936' : 'rgba(77, 132, 240, 1)',
           pointHoverRadius: 4,
         }]
       },
@@ -589,6 +600,10 @@ destroyChart: function() {
             padding: 8,
             displayColors: false,
             callbacks: {
+              afterLabel: item => item.raw?.volume
+                ? [`Swap average: $${item.raw.swapPrice.toFixed(2)}`, `BasicSwap: ${item.raw.volume} XBT`,
+                   `NonKYC: ${item.raw.venueVolume} XBT`,
+                   `Swap weight: ${(100 * item.raw.volume / (item.raw.volume + item.raw.venueVolume)).toFixed(2)}%`] : '',
               title: (tooltipItems) => {
                 const date = new Date(tooltipItems[0].parsed.x);
                 if (window.config.currentResolution === 'day') {
@@ -651,7 +666,8 @@ destroyChart: function() {
       let rawDataPoints = [];
 
       if (Array.isArray(data)) {
-        rawDataPoints = data.map(([timestamp, price]) => ({
+        rawDataPoints = data.map(([timestamp, price, swapPrice, volume, venueVolume]) => ({
+          swapPrice, volume, venueVolume,
           time: new Date(timestamp).getTime(),
           close: price
         }));
@@ -674,6 +690,14 @@ destroyChart: function() {
       }
 
       rawDataPoints.sort((a, b) => a.time - b.time);
+      if (coinSymbol === 'BTCB2') {
+        // Cached feed data can age out of the requested window. Keep original timestamps.
+        const now = Date.now();
+        const days = chartConfig.resolutions[window.config.currentResolution].days;
+        const points = rawDataPoints.filter(p => p.time >= now - days * 86400000 &&
+          p.time <= now && Number.isFinite(p.close) && p.close > 0);
+        return points.length < 2 ? [] : points.map(p => ({ x: p.time, y: p.close, swapPrice: p.swapPrice, volume: p.volume, venueVolume: p.venueVolume }));
+      }
 
       let preparedData = [];
 
@@ -755,61 +779,51 @@ destroyChart: function() {
     return hourlyData;
   },
 
+  requestId: 0,
   updateChart: async function(coinSymbol, forceRefresh = false) {
+    if (!coinSymbol) return;
+    const requestId = ++this.requestId;
+    const selectedRange = window.config.currentResolution;
+    const coinChanged = this.currentCoin !== coinSymbol;
+    const selectionChanged = coinChanged || this.currentRange !== selectedRange;
+    this.currentCoin = coinSymbol;
+    this.currentRange = selectedRange;
+    const source = document.getElementById('xbt-history-source');
+    const coverage = document.getElementById('xbt-history-coverage');
+    if (source) source.hidden = coinSymbol !== 'BTCB2';
+    if (coverage) coverage.textContent = '';
     try {
       if (!chartModule.chart) {
         chartModule.initChart();
       }
-      const currentChartData = chartModule.chart?.data?.datasets[0]?.data || [];
-      if (currentChartData.length === 0) {
+      if (selectionChanged && this.chart) {
+        const dataset = this.chart.data.datasets[0];
+        dataset.label = `${coinSymbol} Price (USD)`;
+        dataset.data = [];
+        this.chart.update('none');
+        this.hideNoDataMessage();
+      }
+      if (!this.chart?.data?.datasets[0]?.data?.length) {
         chartModule.showChartLoader();
       }
       chartModule.loadStartTime = Date.now();
-      const cacheKey = `chartData_${coinSymbol}_${window.config.currentResolution}`;
+      const cacheKey = coinSymbol === 'BTCB2' ? `chartData_XBT_volume_v2_${selectedRange}` : `chartData_${coinSymbol}_${selectedRange}`;
       const cachedData = !forceRefresh ? CacheManager.get(cacheKey) : null;
       let data;
       if (cachedData && Object.keys(cachedData.value).length > 0) {
         data = cachedData.value;
       } else {
-        try {
-          if (!NetworkManager.isOnline()) {
-            throw new Error('Network is offline');
-          }
-
-          const allData = await api.fetchHistoricalDataXHR([coinSymbol]);
-          data = allData[coinSymbol];
-
-          if (!data || (Array.isArray(data) && data.length === 0) || Object.keys(data).length === 0) {
-            console.warn(`No price data available for ${coinSymbol}`);
-            chartModule.hideChartLoader();
-            chartModule.showNoDataMessage(coinSymbol);
-            chartModule.hasChartData = false;
-            return;
-          }
-
-          CacheManager.set(cacheKey, data, 'chart');
-        } catch (error) {
-          NetworkManager.handleNetworkError(error);
-
-          if (error.message.includes('429') && currentChartData.length > 0) {
-            console.warn(`Rate limit hit for ${coinSymbol}, maintaining current chart`);
-            chartModule.hideChartLoader();
-            return;
-          }
-          const expiredCache = localStorage.getItem(cacheKey);
-          if (expiredCache) {
-            try {
-              const parsedCache = JSON.parse(expiredCache);
-              data = parsedCache.value;
-            } catch (cacheError) {
-              throw error;
-            }
-          } else {
-            throw error;
-          }
+        const allData = await api.fetchHistoricalDataXHR([coinSymbol], selectedRange);
+        if (requestId !== this.requestId) return;
+        data = allData[coinSymbol];
+        if (!data || !data.length) {
+          this.showNoDataMessage(coinSymbol);
+          this.hasChartData = false;
+          return;
         }
+        CacheManager.set(cacheKey, data, 'chart');
       }
-      if (chartModule.currentCoin !== coinSymbol) {
+      if (coinChanged) {
         chartModule.destroyChart();
         chartModule.initChart();
       }
@@ -818,6 +832,11 @@ destroyChart: function() {
 
       const chartData = chartModule.prepareChartData(coinSymbol, data);
       if (chartData.length > 0 && chartModule.chart) {
+        if (coinSymbol === 'BTCB2' && coverage) {
+          const date = p => new Date(p.x).toISOString().slice(0, 10);
+          const hours = chartData.filter(p => p.volume).length;
+          coverage.textContent = `Hours with swap data in this range: ${hours}. Observed ${date(chartData[0])} to ${date(chartData.at(-1))} UTC.`;
+        }
         chartModule.chart.data.datasets[0].data = chartData;
         chartModule.chart.data.datasets[0].label = `${coinSymbol} Price (USD)`;
         const resolution = window.config.chartConfig.resolutions[window.config.currentResolution];
@@ -828,24 +847,20 @@ destroyChart: function() {
         chartModule.hasChartData = true;
         const loadTime = Date.now() - chartModule.loadStartTime;
         ui.updateLoadTimeAndCache(loadTime, cachedData);
-      }
-    } catch (error) {
-      console.error(`Error updating chart for ${coinSymbol}:`, error);
-
-      if (!(chartModule.chart?.data?.datasets[0]?.data?.length > 0)) {
-        if (!chartModule.chart) {
-          chartModule.initChart();
-        }
-        if (chartModule.chart) {
-          chartModule.chart.data.datasets[0].data = [];
-          chartModule.chart.update('active');
-        }
+      } else {
+        chartModule.showNoDataMessage(coinSymbol);
         chartModule.hasChartData = false;
       }
+    } catch (error) {
+      if (requestId !== this.requestId) return;
+      console.error(`Error updating chart for ${coinSymbol}:`, error);
+      chartModule.showNoDataMessage(coinSymbol);
+      chartModule.hasChartData = false;
     } finally {
-      chartModule.currentCoin = coinSymbol;
-      chartModule.hideChartLoader();
-      app.updateResolutionButtons();
+      if (requestId === this.requestId) {
+        chartModule.hideChartLoader();
+        app.updateResolutionButtons();
+      }
     }
   },
 
@@ -889,11 +904,7 @@ destroyChart: function() {
       chartCanvas.parentElement.appendChild(messageDiv);
     }
 
-    messageDiv.innerHTML = `
-      <div style="padding: 20px; background: rgba(0,0,0,0.05); border-radius: 8px;">
-        <div style="font-size: 16px; margin-bottom: 8px;">No Price Data Available</div>
-      </div>
-    `;
+    messageDiv.textContent = `No price history available for ${coinSymbol} in this period.`;
     messageDiv.classList.remove('hidden');
   },
 
@@ -1024,24 +1035,10 @@ const app = {
 
       await app.loadAllCoinData();
 
-      if (chartModule.chart) {
+      if (chartModule.chart && !chartModule.requestId) {
         window.config.currentResolution = 'day';
 
-        let defaultCoin = null;
-        if (window.config.coins && window.config.coins.length > 0) {
-          for (const coin of window.config.coins) {
-            const container = document.getElementById(`${coin.symbol.toLowerCase()}-container`);
-            if (container) {
-              defaultCoin = coin.symbol;
-              break;
-            }
-          }
-        }
-
-        if (!defaultCoin) {
-          defaultCoin = 'BTC';
-        }
-
+        const defaultCoin = chartModule.currentCoin;
         await chartModule.updateChart(defaultCoin);
 
         const chartTitle = document.getElementById('chart-title');
@@ -1049,7 +1046,7 @@ const app = {
           chartTitle.textContent = `Price Chart (${defaultCoin})`;
         }
 
-        ui.setActiveContainer(`${defaultCoin.toLowerCase()}-container`);
+        ui.setActiveContainer(defaultCoin);
       }
 
       app.setupEventListeners();
@@ -1091,7 +1088,7 @@ const app = {
           const volumeKey = coin.symbol.toLowerCase();
           if (volumeData[volumeKey]) {
             coinData.total_volume = volumeData[volumeKey].total_volume;
-            if (!coinData.price_change_percentage_24h && volumeData[volumeKey].price_change_percentage_24h) {
+            if (coinData.price_change_percentage_24h == null && volumeData[volumeKey].price_change_percentage_24h) {
               coinData.price_change_percentage_24h = volumeData[volumeKey].price_change_percentage_24h;
             }
           }
@@ -1140,21 +1137,14 @@ const app = {
   },
 
   setupEventListeners: function() {
-    window.config.coins.forEach(coin => {
-      const container = document.getElementById(`${coin.symbol.toLowerCase()}-container`);
-      if (container) {
-        CleanupManager.addListener(container, 'click', () => {
-          const chartTitle = document.getElementById('chart-title');
-          if (chartTitle) {
-            chartTitle.textContent = `Price Chart (${coin.symbol})`;
-          }
-          ui.setActiveContainer(`${coin.symbol.toLowerCase()}-container`);
-          if (chartModule.chart) {
-            window.config.currentResolution = 'day';
-            chartModule.updateChart(coin.symbol);
-          }
-        });
-      }
+    chartButtons.forEach(button => {
+      CleanupManager.addListener(button, 'click', () => {
+        const symbol = button.dataset.chartCoin;
+        document.getElementById('chart-title').textContent = `Price Chart (${symbol})`;
+        ui.setActiveContainer(symbol);
+        window.config.currentResolution = 'day';
+        chartModule.updateChart(symbol);
+      });
     });
 
     const refreshAllButton = document.getElementById('refresh-all');
@@ -1329,7 +1319,7 @@ refreshAllData: async function() {
         const volumeKey = coin.symbol.toLowerCase();
         if (volumeData[volumeKey]) {
           coinData.total_volume = volumeData[volumeKey].total_volume;
-          if (!coinData.price_change_percentage_24h && volumeData[volumeKey].price_change_percentage_24h) {
+          if (coinData.price_change_percentage_24h == null && volumeData[volumeKey].price_change_percentage_24h) {
             coinData.price_change_percentage_24h = volumeData[volumeKey].price_change_percentage_24h;
           }
         } else {
@@ -1340,7 +1330,7 @@ refreshAllData: async function() {
               coinData.total_volume = cachedData.value.total_volume;
             }
             if (cachedData && cachedData.value && cachedData.value.price_change_percentage_24h &&
-                !coinData.price_change_percentage_24h) {
+                coinData.price_change_percentage_24h == null) {
               coinData.price_change_percentage_24h = cachedData.value.price_change_percentage_24h;
             }
           } catch (e) {
@@ -1511,7 +1501,7 @@ refreshAllData: async function() {
 
     resolutionButtons.forEach(button => {
       const resolution = button.id.split('-')[1];
-      if (!chartModule.hasChartData) {
+      if (!chartModule.currentCoin) {
         button.classList.add('text-gray-400', 'cursor-not-allowed', 'opacity-50', 'outline-none');
         button.disabled = true;
       } else {

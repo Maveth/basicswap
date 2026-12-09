@@ -4,13 +4,14 @@
 
 <script>
   window.ammTablesConfig = {
+    offerMinimums: {{ offer_minimums|tojson }},
     stateData: {{ state_data|tojson|safe }},
     configData: {{ config_data|tojson|safe }},
     configContent: {{ config_content|tojson|safe }}
   };
 </script>
 
-{{ page_header('Automated Market Maker', 'Automatically create offers and bids based on your configuration.', dark_bg='dark:bg-gray-500') }}
+{{ page_header('Automated Market Maker', 'Provide liquidity by offering one coin for another. Each offer template sets the amount, price and rules BasicSwap uses to list your coins.', dark_bg='dark:bg-gray-500') }}
 
 <div class="xl:container mx-auto">
 {% include 'inc_messages.html' %}
@@ -26,14 +27,14 @@
             <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
             </svg>
-            Add Offer
+            Add offer template
           </button>
           {% if debug_ui_mode %}
           <button id="add-new-bid-btn" class="flex items-center px-4 py-2.5 bg-green-600 hover:bg-green-700 border-green-600 font-medium text-sm text-white border rounded-md shadow-button focus:ring-0 focus:outline-none">
             <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
             </svg>
-            Add Bid
+            Add bid template
           </button>
           {% endif %}
 
@@ -177,7 +178,7 @@
    <div class="flex flex-wrap -mx-4">
     <div class="w-full lg:w-1/2 pr-4 mb-8">
      <div class="p-6 bg-white dark:bg-gray-500 rounded-xl shadow-md">
-      <h3 class="mb-4 text-xl font-bold text-coolGray-900 dark:text-white">Control</h3>
+      <h3 class="mb-4 text-xl font-bold text-coolGray-900 dark:text-white">Run the market maker</h3>
       <form method="post" autocomplete="off">
        <input type="hidden" name="formid" value="{{ form_id }}">
        <div class="mb-4">
@@ -247,6 +248,7 @@
        </div>
        {% endif %}
 
+       <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">Review your enabled templates before starting. While the market maker is running, it can post offers and bids on its next check. After stopping, check your open offers and revoke any you want to withdraw.</p>
        <div class="flex flex-wrap gap-2">
         <button type="submit" name="start" value="1" class="px-4 py-2.5 bg-green-600 hover:bg-green-700 font-medium text-sm text-white border border-green-600 rounded-md shadow-button focus:ring-0 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
          {% if current_status == 'running' %}disabled{% endif %}>
@@ -507,7 +509,7 @@
                       <li class="break-words"><span class="font-semibold">offer_valid_seconds:</span> How long generated offers will be valid for (minimum 600 seconds)</li>
                       <li class="break-words"><span class="font-semibold">swap_type:</span> Type of swap, defaults to "adaptor_sig"</li>
                       <li class="break-words"><span class="font-semibold">min_swap_amount:</span> Minimum purchase quantity when offer amount is variable</li>
-                      <li class="break-words"><span class="font-semibold">amount_step:</span> <strong>Mandatory privacy feature</strong> that sets the offer size increment. Prevents revealing exact wallet balance by creating stepped offers. Must be >= 0.001 and <= your offer amount. Default: 0.001</li>
+                      <li class="break-words"><span class="font-semibold">amount_step:</span> <strong>Mandatory privacy feature</strong> that sets the offer size increment. Prevents revealing exact wallet balance by creating stepped offers. Defaults to the selling coin's minimum and cannot exceed the offer amount.</li>
                       <li class="break-words"><span class="font-semibold">offer_mode:</span> Offer lifecycle/tracking mode: <strong>"standing"</strong> (default), <strong>"one_time"</strong>, or <strong>"fixed_total"</strong> (plus <strong>"legacy"</strong>, config file only). See detailed explanation below.</li>
                       <li class="break-words"><span class="font-semibold">total_to_sell:</span> Only used when <span class="font-semibold">offer_mode</span> is "fixed_total". Cumulative amount to sell across repeated offers before this template stops (must be >= amount)</li>
                     </ul>
@@ -598,7 +600,7 @@
                       <li><span class="font-semibold">enabled:</span> Set to true to enable this bid</li>
                       <li><span class="font-semibold">coin_from:</span> Coin you receive</li>
                       <li><span class="font-semibold">coin_to:</span> Coin you send</li>
-                      <li><span class="font-semibold">amount:</span> Amount to bid (minimum: 0.001)</li>
+                      <li><span class="font-semibold">amount:</span> Amount to bid in the offered coin</li>
                       <li><span class="font-semibold">max_rate:</span> Maximum rate for bids</li>
                       <li><span class="font-semibold">min_coin_to_balance:</span> Won't send bids if wallet amount would drop below this</li>
                     </ul>
@@ -852,12 +854,12 @@
 
                 <div class="flex items-center">
                   <input type="checkbox" id="add-amm-enabled" class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded dark:bg-gray-700 dark:border-gray-600" checked>
-                  <label for="add-amm-enabled" class="ml-2 block text-sm text-gray-900 dark:text-gray-300">Enabled</label>
+                  <label for="add-amm-enabled" class="ml-2 block text-sm text-gray-900 dark:text-gray-300">Enable this template</label>
                 </div>
 
                 <div class="grid grid-cols-2 gap-4">
                   <div class="min-h-[80px]">
-                    <label for="add-amm-coin-from" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Maker</label>
+                    <label for="add-amm-coin-from" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Coin you sell</label>
                     <div class="relative">
                       <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -872,7 +874,7 @@
                   </div>
 
                   <div class="min-h-[80px]">
-                    <label for="add-amm-coin-to" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Taker</label>
+                    <label for="add-amm-coin-to" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Coin you receive</label>
                     <div class="relative">
                       <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -889,7 +891,7 @@
 
                 <div class="grid grid-cols-2 gap-4">
                   <div>
-                    <label for="add-amm-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer Amount <span class="text-red-500">*</span></label>
+                    <label for="add-amm-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Amount to sell per offer <span class="text-red-500">*</span></label>
                     <input type="text" id="add-amm-amount" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.0">
                     <div class="mt-2 flex space-x-2">
                       <button type="button" class="hidden md:block py-1 px-2 bg-blue-500 text-white text-xs rounded-md focus:outline-none" data-set-amm-amount="0.25" data-input-id="add-amm-amount">25%</button>
@@ -899,18 +901,19 @@
                   </div>
 
                   <div>
-                    <label id="add-amm-rate-label" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum Rate <span class="text-red-500">*</span></label>
+                    <label for="add-amm-rate" id="add-amm-rate-label" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum received per coin sold <span class="text-red-500">*</span></label>
                     <input type="text" id="add-amm-rate" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.0">
                     <div class="mt-2">
-                      <button type="button" id="add-get-rate-button" class="py-1 px-2 bg-blue-500 hover:bg-blue-600 text-white text-xs rounded-md focus:outline-none">Get Rate</button>
+                      <button type="button" id="add-get-rate-button" class="py-1 px-2 bg-blue-500 hover:bg-blue-600 text-white text-xs rounded-md focus:outline-none">Look up market rate</button>
                     </div>
+                    <small class="text-xs text-gray-500 dark:text-gray-400">For example, a rate of 2 means 2 units of the second coin for 1 unit of the first.</small>
                   </div>
                 </div>
 
                 <div id="add-offer-fields" class="hidden space-y-4">
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="add-offer-mode" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer Type</label>
+                      <label for="add-offer-mode" class="block text-sm font-medium text-gray-700 dark:text-gray-300">When to repeat this offer</label>
                       <div class="relative">
                         <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -921,32 +924,32 @@
                           <option value="standing" selected>Standing — repeat until a wallet floor</option>
                         </select>
                       </div>
-                      <small class="text-xs text-gray-500 dark:text-gray-400 mt-1 block">One-time posts a single offer and stops once it is filled. Fixed total keeps reposting until the cumulative sold amount reaches Total to Sell. Standing repeats indefinitely, skipping new offers when the wallet balance would drop below the Minimum Balance floor (0 = no floor, sell everything).</small>
+                      <small class="text-xs text-gray-500 dark:text-gray-400 mt-1 block">Choose one-time for a single fill, fixed total for a sale budget across offers, or standing to keep offering from this wallet. For a standing offer, enter the amount you want to keep in your wallet.</small>
                     </div>
 
                     <div id="add-offer-total-to-sell-wrap" class="hidden">
-                      <label for="add-offer-total-to-sell" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Total to Sell</label>
+                      <label for="add-offer-total-to-sell" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Total sale budget</label>
                       <input type="text" id="add-offer-total-to-sell" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.0">
-                      <small class="text-xs text-gray-500 dark:text-gray-400">Must be at least the offer amount. The offer closes once this total is reached.</small>
+                      <small class="text-xs text-gray-500 dark:text-gray-400">Enter a budget at least as large as one offer. For example, an offer size of 1 and a budget of 5 target a total sale of 5 coins.</small>
                     </div>
                   </div>
 
                   <div class="grid grid-cols-2 gap-4">
 
                     <div>
-                      <label for="add-offer-ratetweakpercent" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Rate Tweak Percent</label>
+                      <label for="add-offer-ratetweakpercent" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Price adjustment (%)</label>
                       <input type="text" id="add-offer-ratetweakpercent" pattern="-?[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" value="0" placeholder="0">
                     </div>
 
                     <div>
-                      <label for="add-offer-min-coin-from-amt" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum Balance</label>
+                      <label for="add-offer-min-coin-from-amt" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Amount to keep in the selling wallet</label>
                       <input type="text" id="add-offer-min-coin-from-amt" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.0">
                     </div>
                   </div>
 
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="add-offer-valid-seconds" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer Valid Seconds <span class="text-red-500">*</span></label>
+                      <label for="add-offer-valid-seconds" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer lifetime (seconds) <span class="text-red-500">*</span></label>
                       <input type="text" id="add-offer-valid-seconds" pattern="[0-9]+" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" value="3600" placeholder="3600">
                       <small class="text-xs text-gray-500 dark:text-gray-400">Minimum 600 seconds (10 minutes).</small>
                     </div>
@@ -989,15 +992,15 @@
 
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="add-offer-min-swap-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Min Swap Amount</label>
-                      <input type="text" id="add-offer-min-swap-amount" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" value="0.001" placeholder="0.001">
+                      <label for="add-offer-min-swap-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum swap amount</label>
+                      <input type="text" id="add-offer-min-swap-amount" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500">
                     </div>
 
                     <div>
-                      <label for="add-offer-amount-step" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer Size Increment <span class="text-red-500">*</span></label>
+                      <label for="add-offer-amount-step" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer size increment <span class="text-red-500">*</span></label>
                       <input type="text" id="add-offer-amount-step" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="e.g., 5.0" required>
                       <small class="text-xs text-gray-500 dark:text-gray-400">
-                        How much to adjust offer size when partially filled. Must be between 0.001 and your offer amount.
+                        When less of the selling coin is available, BasicSwap can round the offer down in steps of this size. <span id="add-offer-minimum-hint"></span> The increment must fit within your offer amount.
                       </small>
                     </div>
                   </div>
@@ -1005,7 +1008,7 @@
                   {% if debug_ui_mode %}
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="add-offer-automation-strategy" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Auto Accept Bids</label>
+                      <label for="add-offer-automation-strategy" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Which bids to accept automatically</label>
                       <div class="relative">
                         <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -1013,7 +1016,7 @@
                         <select id="add-offer-automation-strategy" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500 appearance-none">
                           <option value="accept_all">Accept All Bids</option>
                           <option value="accept_known">Accept Known Identities</option>
-                          <option value="none">No Auto Accept</option>
+                          <option value="none">Review each bid manually</option>
                         </select>
                       </div>
                     </div>
@@ -1021,20 +1024,21 @@
                   {% endif %}
 
                   <div>
-                    <label for="add-offer-adjust-rates" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Adjust Rates Based on Market</label>
+                    <label for="add-offer-adjust-rates" class="block text-sm font-medium text-gray-700 dark:text-gray-300">How to price new offers</label>
                     <div class="relative">
                       <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
                       </svg>
                       <select id="add-offer-adjust-rates" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500 appearance-none">
-                        <option value="false">Oracle - Use the oracle rate, fail if rates not found</option>
-                        <option value="only">Orderbook - Use Orderbook auto-accept offers only, fail if rates not found</option>
-                        <option value="true">Either - Use greater of Oracle + Orderbook, fail if BOTH unavailable</option>
-                        <option value="all">Both - Use greater of Oracle + Orderbook, fail if EITHER unavailable</option>
-                        <option value="minrate">Orderbook (Fallback) - Fallback to Minimum Rate</option>
-                        <option value="static">Static - Exclusively use Minimum Rate + Tweak</option>
+                        <option value="false">Market price from your enabled price sources</option>
+                        <option value="only">Order book only (requires a matching offer)</option>
+                        <option value="true">Higher available price from the oracle or order book</option>
+                        <option value="all">Higher price, requiring both sources</option>
+                        <option value="minrate">Order book, or your minimum rate if unavailable</option>
+                        <option value="static">Fixed price using your minimum rate and adjustment</option>
                       </select>
                     </div>
+                    <a class="text-xs text-blue-600 dark:text-blue-400 underline" href="/settings#general">Choose oracle sources in Settings</a>
                   </div>
 
                   {% if debug_ui_mode %}
@@ -1090,7 +1094,7 @@
                 <div id="add-bid-fields" class="hidden space-y-4">
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="add-bid-min-coin-to-balance" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Min Coin To Balance</label>
+                      <label for="add-bid-min-coin-to-balance" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Amount to keep in the paying wallet</label>
                       <input type="text" id="add-bid-min-coin-to-balance" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" value="1.0" placeholder="1.0">
                     </div>
 
@@ -1123,7 +1127,7 @@
 
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="add-bid-min-swap-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Min Swap Amount</label>
+                      <label for="add-bid-min-swap-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum swap amount</label>
                       <input type="text" id="add-bid-min-swap-amount" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" value="0.001" placeholder="0.001">
                     </div>
 
@@ -1179,12 +1183,12 @@
 
                 <div class="flex items-center">
                   <input type="checkbox" id="edit-amm-enabled" class="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 dark:focus:ring-blue-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600" checked>
-                  <label for="edit-amm-enabled" class="ml-2 block text-sm text-gray-900 dark:text-gray-300">Enabled</label>
+                  <label for="edit-amm-enabled" class="ml-2 block text-sm text-gray-900 dark:text-gray-300">Enable this template</label>
                 </div>
 
                 <div class="grid grid-cols-2 gap-4">
                   <div class="min-h-[80px]">
-                    <label for="edit-amm-coin-from" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Maker</label>
+                    <label for="edit-amm-coin-from" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Coin you sell</label>
                     <div class="relative">
                       <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -1199,7 +1203,7 @@
                   </div>
 
                   <div class="min-h-[80px]">
-                    <label for="edit-amm-coin-to" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Taker</label>
+                    <label for="edit-amm-coin-to" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Coin you receive</label>
                     <div class="relative">
                       <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -1216,7 +1220,7 @@
 
                 <div class="grid grid-cols-2 gap-4">
                   <div>
-                    <label for="edit-amm-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer Amount <span class="text-red-500">*</span></label>
+                    <label for="edit-amm-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Amount to sell per offer <span class="text-red-500">*</span></label>
                     <input type="text" id="edit-amm-amount" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.0">
                     <div class="mt-2 flex space-x-2">
                       <button type="button" class="hidden md:block py-1 px-2 bg-blue-500 text-white text-xs rounded-md focus:outline-none" data-set-amm-amount="0.25" data-input-id="edit-amm-amount">25%</button>
@@ -1226,18 +1230,19 @@
                   </div>
 
                   <div>
-                    <label id="edit-amm-rate-label" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum Rate <span class="text-red-500">*</span></label>
+                    <label for="edit-amm-rate" id="edit-amm-rate-label" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum received per coin sold <span class="text-red-500">*</span></label>
                     <input type="text" id="edit-amm-rate" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.0">
                     <div class="mt-2">
-                      <button type="button" id="edit-get-rate-button" class="py-1 px-2 bg-blue-500 hover:bg-blue-600 text-white text-xs rounded-md focus:outline-none">Get Rate</button>
+                      <button type="button" id="edit-get-rate-button" class="py-1 px-2 bg-blue-500 hover:bg-blue-600 text-white text-xs rounded-md focus:outline-none">Look up market rate</button>
                     </div>
+                    <small class="text-xs text-gray-500 dark:text-gray-400">For example, a rate of 2 means 2 units of the second coin for 1 unit of the first.</small>
                   </div>
                 </div>
 
                 <div id="edit-offer-fields" class="hidden space-y-4">
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="edit-offer-mode" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer Type</label>
+                      <label for="edit-offer-mode" class="block text-sm font-medium text-gray-700 dark:text-gray-300">When to repeat this offer</label>
                       <div class="relative">
                         <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -1248,31 +1253,31 @@
                           <option value="standing">Standing — repeat until a wallet floor</option>
                         </select>
                       </div>
-                      <small class="text-xs text-gray-500 dark:text-gray-400 mt-1 block">One-time posts a single offer and stops once it is filled. Fixed total keeps reposting until the cumulative sold amount reaches Total to Sell. Standing repeats indefinitely, skipping new offers when the wallet balance would drop below the Minimum Balance floor (0 = no floor, sell everything).</small>
+                      <small class="text-xs text-gray-500 dark:text-gray-400 mt-1 block">Choose one-time for a single fill, fixed total for a sale budget across offers, or standing to keep offering from this wallet. For a standing offer, enter the amount you want to keep in your wallet.</small>
                     </div>
 
                     <div id="edit-offer-total-to-sell-wrap" class="hidden">
-                      <label for="edit-offer-total-to-sell" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Total to Sell</label>
+                      <label for="edit-offer-total-to-sell" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Total sale budget</label>
                       <input type="text" id="edit-offer-total-to-sell" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.0">
-                      <small class="text-xs text-gray-500 dark:text-gray-400">Must be at least the offer amount. The offer closes once this total is reached.</small>
+                      <small class="text-xs text-gray-500 dark:text-gray-400">Enter a budget at least as large as one offer. For example, an offer size of 1 and a budget of 5 target a total sale of 5 coins.</small>
                     </div>
                   </div>
 
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="edit-offer-ratetweakpercent" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Rate Tweak Percent</label>
+                      <label for="edit-offer-ratetweakpercent" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Price adjustment (%)</label>
                       <input type="text" id="edit-offer-ratetweakpercent" pattern="-?[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0">
                     </div>
 
                     <div>
-                      <label for="edit-offer-min-coin-from-amt" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum Balance</label>
+                      <label for="edit-offer-min-coin-from-amt" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Amount to keep in the selling wallet</label>
                       <input type="text" id="edit-offer-min-coin-from-amt" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.0">
                     </div>
                   </div>
 
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="edit-offer-valid-seconds" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer Valid Seconds <span class="text-red-500">*</span></label>
+                      <label for="edit-offer-valid-seconds" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer lifetime (seconds) <span class="text-red-500">*</span></label>
                       <input type="text" id="edit-offer-valid-seconds" pattern="[0-9]+" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="3600">
                       <small class="text-xs text-gray-500 dark:text-gray-400">Minimum 600 seconds (10 minutes).</small>
                     </div>
@@ -1316,14 +1321,14 @@
                   <div class="grid grid-cols-2 gap-4">
                     <div>
                       <label for="edit-offer-min-swap-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum Swap Amount</label>
-                      <input type="text" id="edit-offer-min-swap-amount" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.001">
+                      <input type="text" id="edit-offer-min-swap-amount" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500">
                     </div>
 
                     <div>
-                      <label for="edit-offer-amount-step" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer Size Increment <span class="text-red-500">*</span></label>
+                      <label for="edit-offer-amount-step" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Offer size increment <span class="text-red-500">*</span></label>
                       <input type="text" id="edit-offer-amount-step" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="e.g., 5.0" required>
                       <small class="text-xs text-gray-500 dark:text-gray-400">
-                        How much to adjust offer size when partially filled. Must be between 0.001 and your offer amount.
+                        When less of the selling coin is available, BasicSwap can round the offer down in steps of this size. <span id="edit-offer-minimum-hint"></span> The increment must fit within your offer amount.
                       </small>
                     </div>
                   </div>
@@ -1331,7 +1336,7 @@
                   {% if debug_ui_mode %}
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="edit-offer-automation-strategy" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Auto Accept Bids</label>
+                      <label for="edit-offer-automation-strategy" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Which bids to accept automatically</label>
                       <div class="relative">
                         <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -1339,7 +1344,7 @@
                         <select id="edit-offer-automation-strategy" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500 appearance-none">
                           <option value="accept_all">Accept All Bids</option>
                           <option value="accept_known">Accept Known Identities</option>
-                          <option value="none">No Auto Accept</option>
+                          <option value="none">Review each bid manually</option>
                         </select>
                       </div>
                     </div>
@@ -1347,20 +1352,21 @@
                   {% endif %}
 
                   <div>
-                    <label for="edit-offer-adjust-rates" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Adjust Rates Based on Market</label>
+                    <label for="edit-offer-adjust-rates" class="block text-sm font-medium text-gray-700 dark:text-gray-300">How to price new offers</label>
                     <div class="relative">
                       <svg class="absolute top-1/2 right-3 transform -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
                       </svg>
                       <select id="edit-offer-adjust-rates" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500 appearance-none">
-                        <option value="false">Oracle - Use the oracle rate, fail if rates not found</option>
-                        <option value="only">Orderbook - Use Orderbook auto-accept offers only, fail if rates not found</option>
-                        <option value="true">Either - Use greater of Oracle + Orderbook, fail if BOTH unavailable</option>
-                        <option value="all">Both - Use greater of Oracle + Orderbook, fail if EITHER unavailable</option>
-                        <option value="minrate">Orderbook (Fallback) - Fallback to Minimum Rate</option>
-                        <option value="static">Static - Exclusively use Minimum Rate + Tweak</option>
+                        <option value="false">Market price from your enabled price sources</option>
+                        <option value="only">Order book only (requires a matching offer)</option>
+                        <option value="true">Higher available price from the oracle or order book</option>
+                        <option value="all">Higher price, requiring both sources</option>
+                        <option value="minrate">Order book, or your minimum rate if unavailable</option>
+                        <option value="static">Fixed price using your minimum rate and adjustment</option>
                       </select>
                     </div>
+                    <a class="text-xs text-blue-600 dark:text-blue-400 underline" href="/settings#general">Choose oracle sources in Settings</a>
                   </div>
 
                   {% if debug_ui_mode %}
@@ -1416,7 +1422,7 @@
                 <div id="edit-bid-fields" class="hidden space-y-4">
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="edit-bid-min-coin-to-balance" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Min Coin To Balance</label>
+                      <label for="edit-bid-min-coin-to-balance" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Amount to keep in the paying wallet</label>
                       <input type="text" id="edit-bid-min-coin-to-balance" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="1.0">
                     </div>
 
@@ -1449,7 +1455,7 @@
 
                   <div class="grid grid-cols-2 gap-4">
                     <div>
-                      <label for="edit-bid-min-swap-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Min Swap Amount</label>
+                      <label for="edit-bid-min-swap-amount" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Minimum swap amount</label>
                       <input type="text" id="edit-bid-min-swap-amount" pattern="[0-9]*\.?[0-9]*" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="0.001">
                     </div>
 
@@ -1526,9 +1532,9 @@
   </div>
 </div>
 
-<script src="/static/js/modules/amm-template-validation.js"></script>
-<script src="/static/js/pages/amm-tables.js"></script>
+<script src="/static/js/modules/amm-template-validation.js?v=coin-minimum"></script>
+<script src="/static/js/pages/amm-tables.js?v=coin-minimum"></script>
 <script src="/static/js/pages/amm-config-tabs.js"></script>
-<script src="/static/js/pages/amm-page.js"></script>
+<script src="/static/js/pages/amm-page.js?v=coin-minimum"></script>
 
 {% include 'footer.html' %}

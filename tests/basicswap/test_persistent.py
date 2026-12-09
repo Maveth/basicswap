@@ -41,6 +41,7 @@ import basicswap.config as cfg
 
 from unittest.mock import patch
 
+from basicswap.chainparams import Coins, chainparams
 from basicswap.rpc_xmr import (
     callrpc_xmr,
 )

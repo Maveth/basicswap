@@ -898,6 +898,9 @@
 </form>
 
 {% if w.havedata and not w.error %}
+{% if recovery_enabled %}
+  {% include "inc_coin_recovery.html" %}
+{% endif %}
 <section class="p-6">
   <div class="lg:container mx-auto">
     <div class="flex items-center">

@@ -1,0 +1,16 @@
+# Reporting completed XBT swaps over Nostr
+
+Open **Settings → General**, choose your reporting preferences and click **Save reporting preference**. Changes apply to future settlements. New mainnet installations enable maker reporting only. Upgrades preserve existing preferences, including disabled reporting.
+
+| Option | What becomes public |
+| --- | --- |
+| Publish completed swaps from my offers (maker) | One signed report per eligible completed fill on your offers. Turn this off to stop publishing. |
+| Also publish swaps from offers I take (taker) | Includes your side of future fills on compatible offers. Readers count a shared fill ID once. |
+| Use a separate reporting key for each new v3 swap | Signs each participant's report with a key specific to that swap. Retries reuse that key. Legacy offers still use the usual Nostr key. |
+| Include XBT transaction IDs in future reports | Adds the available lock outpoint and spending transaction. Readers can look up the XBT addresses regardless of signing key. |
+
+Reports contain the pair, maker direction, both amounts, settlement time and fill ID. The supported pairs are XBT/BTC, XBT/USDC (Arc) and XBT/XMR. Timing, amounts, counterparties and relay connections may still link reports. Relays and readers may retain published copies.
+
+The publisher uses the first active Nostr transport and its relays. Self-bids, pending swaps, failures and refunds are excluded. It checks for completions about every five seconds and can catch up on up to seven days after downtime.
+
+For BasicSwap's built-in chart, set `market_authors` to the public keys you want to follow in the Nostr network settings and restart. A list containing a participant's usual key cannot discover their separate per-swap keys. Independent collectors can subscribe by completion topic and verify reports from any key. See the [site integration guide](nostr-market-site-guide.md).

@@ -50,6 +50,15 @@ class Coins(IntEnum):
     BTCB2 = 22
 
 
+# StartOS only: these coin clients supply the private local key wallet.
+INTERNAL_WALLET_COINS = frozenset((Coins.PART, Coins.PART_BLIND, Coins.PART_ANON))
+
+
+def require_public_wallet(coin):
+    if coin in INTERNAL_WALLET_COINS:
+        raise ValueError("Particl is reserved for the offline signing wallet.")
+
+
 class Fiat(IntEnum):
     USD = -1
     GBP = -2
@@ -98,6 +107,8 @@ variant_ticker_map = {}
 for c, params in chainparams.items():
     name_map[params["name"].lower()] = c
     ticker_map[params["ticker"].lower()] = c
+
+ticker_map["xbt"] = Coins.BTCB2  # Existing package settings and API clients.
 
 # Add coin variants, eg: LTC_MWEB, PART_ANON
 for c in Coins:

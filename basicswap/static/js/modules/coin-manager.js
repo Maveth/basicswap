@@ -59,9 +59,11 @@ const CoinManager = (function() {
         },
         {
             symbol: 'BTCB2',
+            displaySymbol: 'XBT',
+            icon: 'Bitcoin-Blake2b.png',
             name: 'bitcoinblake2b',
-            displayName: 'Bitcoin Blake2b',
-            aliases: ['btcb2', 'bitcoinblake2b', 'bitcoin blake2b'],
+            displayName: 'XBT',
+            aliases: ['btcb2', 'xbt', 'bitcoinblake2b', 'bitcoin blake2b'],
             priceKey: 'bitcoinblake2b',
             historicalDays: 30,
             icon: 'Bitcoin%20Blake2b.png'

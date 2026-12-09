@@ -246,6 +246,48 @@ def startXmrDaemon(node_dir, bin_dir, daemon_bin, opts=[]):
     )
 
 
+def xmrWalletDaemonOptions(swap_client, coin_id, coin_settings):
+    host = coin_settings.get("rpchost", "127.0.0.1")
+    daemon_addr = "{}:{}".format(host, coin_settings["rpcport"])
+    trusted_daemon: bool = swap_client.getXMRTrustedDaemon(
+        coin_id, host
+    )
+    wallet_opts = [
+        "--trusted-daemon" if trusted_daemon else "--untrusted-daemon",
+        "--daemon-address",
+        daemon_addr,
+    ]
+    daemon_rpcuser = coin_settings.get("rpcuser", "")
+    daemon_rpcpass = coin_settings.get("rpcpassword", "")
+    if daemon_rpcuser != "":
+        wallet_opts += [
+            "--daemon-login",
+            daemon_rpcuser + ":" + daemon_rpcpass,
+        ]
+
+    proxy_log_str = ""
+    proxy_host, proxy_port = swap_client.getXMRWalletProxy(
+        coin_id, host
+    )
+    if proxy_host:
+        proxy_log_str = " through proxy"
+        wallet_opts += [
+            "--proxy",
+            f"{proxy_host}:{proxy_port}",
+            "--daemon-ssl-allow-any-cert",
+        ]
+
+    swap_client.log.info(
+        "daemon-address: {} ({}){}".format(
+            daemon_addr,
+            "trusted" if trusted_daemon else "untrusted",
+            proxy_log_str,
+        )
+    )
+
+    return wallet_opts
+
+
 def startXmrWalletDaemon(node_dir, bin_dir, wallet_bin, opts=[]):
     daemon_path = os.path.expanduser(os.path.join(bin_dir, wallet_bin))
     args = [daemon_path]
@@ -279,7 +321,16 @@ def startXmrWalletDaemon(node_dir, bin_dir, wallet_bin, opts=[]):
                         )
                     )
                     needs_rewrite = True
-    args += opts
+    # The StartOS wallet uses a loopback transport that verifies the selected
+    # HTTPS daemon's certificate and hostname for every remote connection.
+    # Both wallet preparation and normal operation call this launcher.
+    if wallet_bin == "monero-wallet-rpc" and os.getenv("BSX_MANAGED_WALLET_BACKENDS") == "1":
+        args += [
+            "--daemon-address", "http://127.0.0.1:28182",
+            "--untrusted-daemon", "--daemon-ssl", "disabled",
+        ]
+    else:
+        args += opts
 
     if needs_rewrite:
         logger.info("Rewriting wallet config")
@@ -470,43 +521,7 @@ def runClient(
 
                 if v["manage_wallet_daemon"] is True:
                     swap_client.log.info(f"Starting {display_name} wallet daemon")
-                    daemon_addr = "{}:{}".format(v["rpchost"], v["rpcport"])
-                    trusted_daemon: bool = swap_client.getXMRTrustedDaemon(
-                        coin_id, v["rpchost"]
-                    )
-                    wallet_opts = [
-                        "--trusted-daemon" if trusted_daemon else "--untrusted-daemon",
-                        "--daemon-address",
-                        daemon_addr,
-                    ]
-                    daemon_rpcuser = v.get("rpcuser", "")
-                    daemon_rpcpass = v.get("rpcpassword", "")
-                    if daemon_rpcuser != "":
-                        wallet_opts += [
-                            "--daemon-login",
-                            daemon_rpcuser + ":" + daemon_rpcpass,
-                        ]
-
-                    proxy_log_str = ""
-                    proxy_host, proxy_port = swap_client.getXMRWalletProxy(
-                        coin_id, v["rpchost"]
-                    )
-                    if proxy_host:
-                        proxy_log_str = " through proxy"
-                        wallet_opts += [
-                            "--proxy",
-                            f"{proxy_host}:{proxy_port}",
-                            "--daemon-ssl-allow-any-cert",
-                        ]
-
-                    swap_client.log.info(
-                        "daemon-address: {} ({}){}".format(
-                            daemon_addr,
-                            "trusted" if trusted_daemon else "untrusted",
-                            proxy_log_str,
-                        )
-                    )
-
+                    wallet_opts = xmrWalletDaemonOptions(swap_client, coin_id, v)
                     filename: str = getWalletBinName(coin_id, v, c + "-wallet-rpc")
                     daemons.append(
                         startXmrWalletDaemon(

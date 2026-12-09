@@ -12,6 +12,7 @@ import urllib.parse
 
 from .util import (
     LockedCoinError,
+    OfferAmountError,
     ensure,
     format_amount,
     toBool,
@@ -30,6 +31,8 @@ from .basicswap_util import (
     NotificationTypes as NT,
 )
 from .chainparams import (
+    INTERNAL_WALLET_COINS,
+    require_public_wallet,
     Coins,
     chainparams,
     Fiat,
@@ -124,6 +127,8 @@ def js_coins(self, url_split, post_string, is_json) -> bytes:
 
     coins = []
     for coin in Coins:
+        if coin in INTERNAL_WALLET_COINS:
+            continue
         cc = swap_client.coin_clients[coin]
         coin_chainparams = chainparams[cc["coin"]]
         coin_active: bool = False if cc["connection_type"] == "none" else True
@@ -160,7 +165,7 @@ def js_walletbalances(self, url_split, post_string, is_json) -> bytes:
         coins_with_balances = []
 
         for k, v in swap_client.coin_clients.items():
-            if k not in chainparams:
+            if k not in chainparams or k in INTERNAL_WALLET_COINS:
                 continue
             if v["connection_type"] in ("rpc", "electrum", "web3"):
 
@@ -352,6 +357,7 @@ def js_wallets(self, url_split, post_string, is_json):
     if len(url_split) > 3:
         ticker_str = url_split[3]
         coin_type = getCoinIdFromTicker(ticker_str, inc_variant=True)
+        require_public_wallet(coin_type)
 
         if len(url_split) > 4:
             cmd = url_split[4]
@@ -448,6 +454,7 @@ def js_wallets(self, url_split, post_string, is_json):
         if not rv:
             raise ValueError(f"getWalletInfo failed for coin: {coin_type}")
         rv.update(swap_client.getBlockchainInfo(coin_type))
+        swap_client.setMoneroWalletSync(coin_type, rv)
         ci = swap_client.ci(coin_type)
         checkAddressesOwned(swap_client, ci, rv)
         return bytes(json.dumps(rv), "UTF-8")
@@ -471,7 +478,10 @@ def js_offers(self, url_split, post_string, is_json, sent=False) -> bytes:
     if len(url_split) > 3:
         if url_split[3] == "new":
             form_data = getFormData(post_string, is_json)
-            offer_id = postNewOffer(swap_client, form_data)
+            try:
+                offer_id = postNewOffer(swap_client, form_data)
+            except OfferAmountError as exc:
+                return json.dumps({"error": str(exc), "code": "invalid_offer_amount"}).encode()
             rv = {"offer_id": offer_id.hex()}
             return bytes(json.dumps(rv), "UTF-8")
         offer_id = bytes.fromhex(url_split[3])
@@ -1157,6 +1167,7 @@ def js_smsgaddresses(self, url_split, post_string, is_json) -> bytes:
         if use_type_str not in use_type_map:
             raise ValueError("Unknown address type")
         filters["addr_type"] = int(use_type_map[use_type_str])
+        filters["local_sender_only"] = use_type_str in ("offer_send_from", "bid")
     if have_data_entry(post_data, "search"):
         search_str = get_data_entry(post_data, "search").strip()
         if search_str:
@@ -2054,9 +2065,25 @@ def js_coinhistory(self, url_split, post_string, is_json) -> bytes:
         coin_ids.append(coin_id)
         input_id_map[coin_id] = coin
 
-    historical_data = swap_client.lookupHistoricalData(
-        coin_ids, days=days, rate_source=rate_source, saved_ttl=ttl
-    )
+    historical_data = {}
+    other_coins = [c for c in coin_ids if c != Coins.BTCB2]
+    if other_coins:
+        historical_data.update(swap_client.lookupHistoricalData(
+            other_coins, days=days, rate_source=rate_source, saved_ttl=ttl
+        ))
+    if Coins.BTCB2 in coin_ids:
+        historical_data[Coins.BTCB2] = swap_client.xbt_price_history.get(days)
+        rate_source = "mixed" if other_coins else "xbt.live"
+        if get_data_entry_or(post_data, "market_chart", "") == "1":
+            from .network.nostr.market import chart_history
+
+            try:
+                points, count = chart_history(swap_client, days, historical_data[Coins.BTCB2])
+                historical_data[Coins.BTCB2] = points
+                if count:
+                    rate_source = "mixed"
+            except Exception as ex:
+                swap_client.log.warning(f"XBT chart using reference prices only: {ex}")
 
     rv = {}
     for k, v in historical_data.items():
@@ -2084,6 +2111,7 @@ def js_wallettransactions(self, url_split, post_string, is_json) -> bytes:
 
     ticker_str = url_split[3]
     coin_id = getCoinIdFromTicker(ticker_str)
+    require_public_wallet(coin_id)
 
     post_data = {} if post_string == "" else getFormData(post_string, is_json)
 
