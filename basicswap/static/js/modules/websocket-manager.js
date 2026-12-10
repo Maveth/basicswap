@@ -31,27 +31,6 @@ const WebSocketManager = (function() {
         return `handler_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     }
 
-    function determineWebSocketPort() {
-        if (window.ConfigManager && window.ConfigManager.wsPort) {
-            return window.ConfigManager.wsPort.toString();
-        }
-
-        if (window.config && window.config.wsPort) {
-            return window.config.wsPort.toString();
-        }
-
-        if (window.ws_port) {
-            return window.ws_port.toString();
-        }
-
-        if (typeof getWebSocketConfig === 'function') {
-            const wsConfig = getWebSocketConfig();
-            return (wsConfig.port || wsConfig.fallbackPort || '11700').toString();
-        }
-
-        return '11700';
-    }
-
     const publicAPI = {
         initialize: function(options = {}) {
             Object.assign(config, options);
@@ -88,14 +67,7 @@ const WebSocketManager = (function() {
             state.lastConnectAttempt = Date.now();
 
             try {
-                const wsPort = determineWebSocketPort();
-
-                if (!wsPort) {
-                    state.isConnecting = false;
-                    return false;
-                }
-
-                ws = new WebSocket(`wss://${window.location.host}/ws`);
+                ws = new WebSocket(ConfigManager.getWebSocketUrl());
                 setupEventHandlers();
 
                 const timeoutFn = () => {

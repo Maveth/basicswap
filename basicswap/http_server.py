@@ -539,6 +539,7 @@ class HttpHandler(BaseHTTPRequestHandler):
         swap_client = self.server.swap_client
         if swap_client.ws_server:
             args_dict["ws_port"] = swap_client.ws_server.client_port
+            args_dict["ws_proxied"] = self.headers.get("X-Forwarded-Proto") in ("http", "https")
         if swap_client.debug:
             args_dict["debug_mode"] = True
         if swap_client.debug_ui:

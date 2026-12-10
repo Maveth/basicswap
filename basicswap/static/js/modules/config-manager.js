@@ -68,6 +68,12 @@ const ConfigManager = (function() {
 
     const publicAPI = {
         ...defaultConfig,
+        getWebSocketUrl: function() {
+            if (window.location.protocol === 'https:' || window.getWebSocketConfig().proxied) {
+                return '/ws';
+            }
+            return `ws://${window.location.hostname}:${this.wsPort}`;
+        },
         initialize: function(options = {}) {
             if (state.isInitialized) {
                 console.warn('[ConfigManager] Already initialized');

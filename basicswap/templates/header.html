@@ -33,6 +33,7 @@
       });
       window.getWebSocketConfig = window.getWebSocketConfig || function() {
         return {
+          proxied: {{ 'true' if ws_proxied else 'false' }},
           port: window.ws_port || '11700',
           fallbackPort: '11700'
         };

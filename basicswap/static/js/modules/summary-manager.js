@@ -312,8 +312,7 @@ const SummaryManager = (function() {
       webSocket.close();
     }
 
-    const wsUrl = `wss://${window.location.host}/ws`;
-    webSocket = new WebSocket(wsUrl);
+    webSocket = new WebSocket(ConfigManager.getWebSocketUrl());
 
     webSocket.onopen = () => {
       publicAPI.fetchSummaryData()
