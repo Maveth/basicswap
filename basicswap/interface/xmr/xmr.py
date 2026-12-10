@@ -399,6 +399,18 @@ class XMRInterface(CoinInterface):
 
         return rv
 
+    def refreshWallet(self) -> None:
+        """Continue the scan from the wallet height.
+
+        Monero 0.18.5.4 treats a refresh with no start height as block 0.
+        This wallet's chain cache starts later, so that call is rejected.
+        """
+        height = int(self.rpc_wallet("get_height")["height"])
+        if height > 0:
+            self.rpc_wallet("refresh", {"start_height": height})
+        else:
+            self.rpc_wallet("refresh")
+
     def getChainHeight(self, full_output: bool = False):
         for i in range(self._num_chaininfo_retries):
             try:
@@ -609,7 +621,7 @@ class XMRInterface(CoinInterface):
         with self._mx_wallet:
             self.openWallet(self._wallet_filename)
             self._log.debug(f"Refreshing {self.coin_name()} wallet")
-            self.rpc_wallet("refresh")
+            self.refreshWallet()
 
             Kbv = self.getPubkey(kbv)
             shared_addr: str = xmr_util.encode_address(Kbv, Kbs, self._addr_prefix)
@@ -721,7 +733,7 @@ class XMRInterface(CoinInterface):
         """
         with self._mx_wallet:
             self.openWallet(self._wallet_filename)
-            self.rpc_wallet("refresh")
+            self.refreshWallet()
 
             destinations = [
                 {
@@ -786,7 +798,7 @@ class XMRInterface(CoinInterface):
                 self.openWallet(address_b58)
 
             self._log.debug(f"Refreshing {self.coin_name()} wallet")
-            self.rpc_wallet("refresh")
+            self.refreshWallet()
 
             """
             # Debug
@@ -914,7 +926,7 @@ class XMRInterface(CoinInterface):
                 self.openWallet(wallet_filename)
 
             self._log.debug(f"Refreshing {self.coin_name()} wallet")
-            self.rpc_wallet("refresh")
+            self.refreshWallet()
             rv = self.rpc_wallet("get_balance")
             try:
                 open_wallet_addr = self.rpc_wallet("get_address")["address"]
@@ -980,7 +992,7 @@ class XMRInterface(CoinInterface):
         with self._mx_wallet:
             self.openWallet(self._wallet_filename)
             self._log.debug(f"Refreshing {self.coin_name()} wallet")
-            self.rpc_wallet("refresh")
+            self.refreshWallet()
 
             if sweepall:
                 balance = self.rpc_wallet("get_balance")
@@ -1061,7 +1073,7 @@ class XMRInterface(CoinInterface):
                         self.openWallet(address_b58)
 
                 self._log.debug(f"Refreshing {self.coin_name()} wallet")
-                self.rpc_wallet("refresh")
+                self.refreshWallet()
 
                 rv = self.rpc_wallet(
                     "get_transfers",
