@@ -6,6 +6,12 @@ from basicswap.ui.page_offers import format_timestamp
 from basicswap.ui.page_wallet import format_wallet_data
 
 
+def _shown(ci) -> str:
+    if hasattr(ci, "display_ticker"):
+        return ci.display_ticker()
+    return ci.ticker()
+
+
 def _query(handler) -> dict:
     parsed = urlparse(getattr(handler, "path", "") or "")
     return {key: values[0] for key, values in parse_qs(parsed.query).items() if values}
@@ -64,8 +70,8 @@ def _active_trades(swap_client) -> list:
                     "when": format_timestamp(row[0], with_ago=True),
                     "bid_id": row[2].hex(),
                     "state": strBidState(row[5]),
-                    "give": f"{ci_from.format_amount(row[4])} {ci_from.public_ticker()}",
-                    "receive": f"{ci_to.format_amount(amount_to or 0)} {ci_to.public_ticker()}",
+                    "give": f"{ci_from.format_amount(row[4])} {_shown(ci_from)}",
+                    "receive": f"{ci_to.format_amount(amount_to or 0)} {_shown(ci_to)}",
                 }
             )
         except Exception:
@@ -85,8 +91,8 @@ def _book(swap_client, base: str, quote: str) -> dict:
             ci_to = swap_client.ci(offer.coin_to)
         except Exception:
             continue
-        left = ci_from.public_ticker()
-        right = ci_to.public_ticker()
+        left = _shown(ci_from)
+        right = _shown(ci_to)
         pair = (left, right)
         if pair not in seen_pairs:
             seen_pairs.add(pair)
