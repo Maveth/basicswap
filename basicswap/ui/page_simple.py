@@ -1,9 +1,7 @@
 from urllib.parse import parse_qs, urlparse
 
 from basicswap.basicswap_util import strBidState
-from basicswap.chainparams import INTERNAL_WALLET_COINS
 from basicswap.ui.page_offers import format_timestamp
-from basicswap.ui.page_wallet import format_wallet_data
 
 
 def _shown(ci) -> str:
@@ -15,36 +13,6 @@ def _shown(ci) -> str:
 def _query(handler) -> dict:
     parsed = urlparse(getattr(handler, "path", "") or "")
     return {key: values[0] for key, values in parse_qs(parsed.query).items() if values}
-
-
-def _wallets(swap_client) -> list:
-    swap_client.updateWalletsInfo()
-    cached = swap_client.getCachedWalletsInfo()
-    rows = []
-    seen = set()
-    for coin_id in sorted(cached.keys(), key=str):
-        if coin_id in INTERNAL_WALLET_COINS:
-            continue
-        info = cached[coin_id]
-        if not isinstance(info, dict) or "error" in info or "no_data" in info:
-            continue
-        try:
-            ci = swap_client.ci(coin_id)
-            row = format_wallet_data(swap_client, ci, info)
-        except Exception:
-            continue
-        if row.get("cid") in seen:
-            continue
-        seen.add(row.get("cid"))
-        rows.append(row)
-
-    def rank(row):
-        symbol = str(row.get("symbol") or row.get("ticker") or "")
-        order = {"XBT": 0, "BTCB2": 0, "BTC": 1, "XMR": 2, "USDC": 3}
-        return (order.get(symbol, 9), symbol)
-
-    rows.sort(key=rank)
-    return rows
 
 
 def _active_trades(swap_client) -> list:
@@ -174,7 +142,6 @@ def page_simple(self, url_split, post_string):
         {
             "summary": summary,
             "messages": messages,
-            "wallets": _wallets(swap_client),
             "trades": _active_trades(swap_client),
             "book": _book(swap_client, base, quote),
             "request": request,

@@ -2,9 +2,6 @@
 
 <section class="py-6 px-4">
   <div class="container mx-auto max-w-5xl">
-    <p class="mb-4 text-right">
-      <a class="inline-block rounded-md bg-blue-600 px-4 py-2 text-sm text-white" href="/offers">Advanced</a>
-    </p>
     {% for message in messages %}
     <p class="mb-4 rounded-md bg-yellow-100 px-4 py-3 text-sm text-yellow-900">{{ message }}</p>
     {% endfor %}
@@ -24,22 +21,6 @@
       </form>
     </div>
     {% endif %}
-
-    <div class="mb-6 rounded-md bg-gray-50 p-5 dark:bg-gray-700">
-      <h2 class="mb-3 text-lg font-semibold dark:text-white">Wallets</h2>
-      {% if wallets %}
-      <ul class="divide-y divide-gray-200 dark:divide-gray-600">
-        {% for w in wallets %}
-        <li class="flex items-center justify-between py-3">
-          <span class="font-medium dark:text-white">{{ w.name }} <span class="text-sm text-gray-500">{{ w.symbol }}</span></span>
-          <span class="dark:text-white">{{ w.balance }} {{ w.symbol }}{% if w.pending %} <span class="text-sm text-green-600">+{{ w.pending }}</span>{% endif %}</span>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="text-sm text-gray-500">No wallet balances yet.</p>
-      {% endif %}
-    </div>
 
     <div class="mb-6 rounded-md bg-gray-50 p-5 dark:bg-gray-700">
       <h2 class="mb-3 text-lg font-semibold dark:text-white">Active trades</h2>
