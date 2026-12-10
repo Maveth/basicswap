@@ -76,6 +76,7 @@ from .ui.page_amm import (
 )
 from .ui.page_bids import page_bids, page_bid
 from .ui.page_offers import page_offers, page_offer, page_newoffer
+from .ui.page_simple import page_simple
 from .ui.page_smartbuy import page_smartbuy
 from .ui.page_tor import page_tor, get_tor_established_state
 from .ui.page_wallet import page_wallets, page_wallet
@@ -744,7 +745,7 @@ class HttpHandler(BaseHTTPRequestHandler):
                     self.send_header(
                         "Location",
                         self._safe_next_path(self._get_login_next_cookie())
-                        or "/offers",
+                        or "/simple",
                     )
                     self.send_header(cookie_header[0], cookie_header[1])
                     clear_next = self._clear_login_next_cookie()
@@ -768,7 +769,7 @@ class HttpHandler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header(
                 "Location",
-                self._safe_next_path(self._get_login_next_cookie()) or "/offers",
+                self._safe_next_path(self._get_login_next_cookie()) or "/simple",
             )
             clear_next = self._clear_login_next_cookie()
             self.send_header(clear_next[0], clear_next[1])
@@ -1051,7 +1052,7 @@ class HttpHandler(BaseHTTPRequestHandler):
         swap_client = self.server.swap_client
         swap_client.checkSystemStatus()
         self.send_response(302)
-        self.send_header("Location", "/offers")
+        self.send_header("Location", "/simple")
         self.end_headers()
         return b""
 
@@ -1346,6 +1347,8 @@ class HttpHandler(BaseHTTPRequestHandler):
                     return self.page_explorers(url_split, post_string)
                 if page == "offer":
                     return page_offer(self, url_split, post_string)
+                if page == "simple":
+                    return page_simple(self, url_split, post_string)
                 if page == "offers":
                     return page_offers(self, url_split, post_string)
                 if page == "newoffer":

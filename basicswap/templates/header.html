@@ -159,9 +159,13 @@
     <nav class="relative bg-gray-700">
       <div class="p-6 container flex flex-wrap items-center justify-between items-center mx-auto">
         <!-- Logo -->
-        <a class="flex-shrink-0 mr-12 text-2xl text-white font-semibold" href="/">
+        <a class="flex-shrink-0 mr-6 text-2xl text-white font-semibold" href="/simple">
           <img class="h-10" src="/static/images/logos/basicswap-logo.svg" alt="" width="auto">
         </a>
+        <div class="mr-8 flex overflow-hidden rounded-md border border-gray-500 text-sm">
+          <a class="px-3 py-1.5 {% if current_page == 'simple' %}bg-blue-500 text-white{% else %}text-gray-100 hover:bg-gray-600{% endif %}" href="/simple">Simple</a>
+          <a class="px-3 py-1.5 {% if current_page != 'simple' %}bg-blue-500 text-white{% else %}text-gray-100 hover:bg-gray-600{% endif %}" href="/offers">Full</a>
+        </div>
 
         <!-- Desktop Navigation -->
         <ul class="hidden xl:flex items-center">
@@ -607,6 +611,10 @@
     </div>
     <div class="px-4 pb-6">
       <!-- Main Navigation -->
+      <div class="mb-4 flex overflow-hidden rounded-md border border-gray-500 text-sm">
+        <a class="flex-1 px-3 py-2 text-center {% if current_page == 'simple' %}bg-blue-500 text-white{% else %}text-gray-100{% endif %}" href="/simple">Simple</a>
+        <a class="flex-1 px-3 py-2 text-center {% if current_page != 'simple' %}bg-blue-500 text-white{% else %}text-gray-100{% endif %}" href="/offers">Full</a>
+      </div>
       <ul class="mb-8 text-sm font-medium">
         <li>
           <a class="flex items-center pl-3 py-3 pr-4 text-gray-50 hover:bg-gray-900 rounded" href="/offers">

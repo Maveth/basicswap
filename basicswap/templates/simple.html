@@ -1,0 +1,106 @@
+{% include 'header.html' %}
+
+<section class="py-6 px-4">
+  <div class="container mx-auto max-w-5xl">
+    {% for message in messages %}
+    <p class="mb-4 rounded-md bg-yellow-100 px-4 py-3 text-sm text-yellow-900">{{ message }}</p>
+    {% endfor %}
+
+    {% if request %}
+    <div class="mb-6 rounded-md border border-blue-500 bg-gray-50 p-5 dark:bg-gray-700 dark:text-white">
+      <h2 class="text-lg font-semibold">From the website</h2>
+      <p class="mt-2">{{ request.side }} {{ request.amount }} on {{ request.pair }}, slip {{ request.slip }}%.</p>
+      <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">Nothing is sent until Approve works. This page is waiting.</p>
+      <form method="post" action="/simple" class="mt-4 flex gap-3">
+        <input type="hidden" name="pair" value="{{ request.pair }}">
+        <input type="hidden" name="side" value="{{ request.side }}">
+        <input type="hidden" name="amount" value="{{ request.amount }}">
+        <input type="hidden" name="slip" value="{{ request.slip }}">
+        <button type="submit" name="approve" value="1" class="rounded-md bg-blue-600 px-4 py-2 text-sm text-white">Approve</button>
+        <button type="submit" name="dismiss" value="1" class="rounded-md border border-gray-400 px-4 py-2 text-sm">Dismiss</button>
+      </form>
+    </div>
+    {% endif %}
+
+    <div class="mb-6 rounded-md bg-gray-50 p-5 dark:bg-gray-700">
+      <h2 class="mb-3 text-lg font-semibold dark:text-white">Wallets</h2>
+      {% if wallets %}
+      <ul class="divide-y divide-gray-200 dark:divide-gray-600">
+        {% for w in wallets %}
+        <li class="flex items-center justify-between py-3">
+          <span class="font-medium dark:text-white">{{ w.name }} <span class="text-sm text-gray-500">{{ w.symbol }}</span></span>
+          <span class="dark:text-white">{{ w.balance }} {{ w.symbol }}{% if w.pending %} <span class="text-sm text-green-600">+{{ w.pending }}</span>{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-sm text-gray-500">No wallet balances yet.</p>
+      {% endif %}
+    </div>
+
+    <div class="mb-6 rounded-md bg-gray-50 p-5 dark:bg-gray-700">
+      <h2 class="mb-3 text-lg font-semibold dark:text-white">Active trades</h2>
+      {% if trades %}
+      <ul class="divide-y divide-gray-200 dark:divide-gray-600">
+        {% for t in trades %}
+        <li class="py-3">
+          <a class="text-blue-600" href="/bid/{{ t.bid_id }}">{{ t.give }} → {{ t.receive }}</a>
+          <span class="ml-2 text-sm text-gray-500">{{ t.state }} · {{ t.when }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-sm text-gray-500">No active trades.</p>
+      {% endif %}
+    </div>
+
+    <div class="rounded-md bg-gray-50 p-5 dark:bg-gray-700">
+      <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-semibold dark:text-white">{{ book.base }} / {{ book.quote }}</h2>
+          <p class="text-sm text-gray-500">Best bid {{ book.best_bid or "—" }} · Best ask {{ book.best_ask or "—" }}</p>
+        </div>
+        {% if book.pairs %}
+        <form method="get" action="/simple">
+          <label class="text-sm text-gray-500" for="book">Pair</label>
+          <select id="book" name="book" class="ml-2 rounded-md border border-gray-300 bg-white px-2 py-1 dark:bg-gray-800 dark:text-white" onchange="this.form.submit()">
+            {% for pair in book.pairs %}
+            <option value="{{ pair[0] }}-{{ pair[1] }}" {% if pair[0] == book.base and pair[1] == book.quote %}selected{% endif %}>{{ pair[0] }} / {{ pair[1] }}</option>
+            {% endfor %}
+          </select>
+        </form>
+        {% endif %}
+      </div>
+      <div class="grid gap-4 md:grid-cols-2">
+        <div>
+          <h3 class="mb-2 text-sm font-semibold text-green-600">Bids · buying {{ book.base }}</h3>
+          {% if book.bids %}
+          <table class="w-full text-sm dark:text-white">
+            <tr class="text-left text-gray-500"><th>Amount</th><th>Price</th></tr>
+            {% for row in book.bids %}
+            <tr><td>{{ row.amount }} {{ row["from"] }}</td><td>{{ row.rate }}</td></tr>
+            {% endfor %}
+          </table>
+          {% else %}
+          <p class="text-sm text-gray-500">No bids.</p>
+          {% endif %}
+        </div>
+        <div>
+          <h3 class="mb-2 text-sm font-semibold text-red-500">Asks · selling {{ book.base }}</h3>
+          {% if book.asks %}
+          <table class="w-full text-sm dark:text-white">
+            <tr class="text-left text-gray-500"><th>Amount</th><th>Price</th></tr>
+            {% for row in book.asks %}
+            <tr><td>{{ row.amount }} {{ row["from"] }}</td><td>{{ row.rate }}</td></tr>
+            {% endfor %}
+          </table>
+          {% else %}
+          <p class="text-sm text-gray-500">No asks.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% include 'footer.html' %}
