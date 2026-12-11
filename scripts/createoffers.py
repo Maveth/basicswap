@@ -704,22 +704,31 @@ def reconcile_pending(args, config, script_state):
         else:
             rows = []
     except Exception as exc:
-        print(f"Could not check the unconfirmed AMM submission: {exc}")
+        # "AMM process" is on the page_amm keyword list, so these reach basicswap.log.
+        print(f"AMM process: could not check the unconfirmed submission: {exc}")
         if age >= PENDING_GRACE_SECONDS:
-            print(f"No {endpoint} could be checked after {age} seconds. Clearing the AMM submission flag.")
+            print(
+                f"AMM process: no {endpoint} could be checked after {age} seconds. "
+                "Clearing the submission flag."
+            )
             finish_submission(args, script_state)
             return False
         return True
     if adopted_id:
-        print(f"Adopted {endpoint} {adopted_id} after an uncertain reply")
+        print(f"AMM process: adopted {endpoint} {adopted_id} after an uncertain reply")
         finish_submission(args, script_state)
         return False
     if rows is not None and age >= PENDING_GRACE_SECONDS:
-        print(f"No {endpoint} appeared after {age} seconds. Clearing the AMM submission flag.")
+        print(
+            f"AMM process: no {endpoint} appeared after {age} seconds. "
+            "Clearing the submission flag."
+        )
         finish_submission(args, script_state)
         return False
     remaining = max(0, PENDING_GRACE_SECONDS - age)
-    print(f"AMM submission is unconfirmed. Waiting {remaining}s before continuing.")
+    print(
+        f"AMM process: submission is unconfirmed. Waiting {remaining}s before continuing."
+    )
     return True
 
 
