@@ -12,17 +12,23 @@ function row(name, value) {
   fields.append(term, detail);
 }
 
-const stored = await chrome.storage.session.get(["pending"]);
+const stored = await chrome.storage.session.get(["pending", "staged"]);
 let pending = stored.pending;
-if (!pending) {
-  const polled = await chrome.runtime.sendMessage({ op: "poll" });
-  pending = polled.ok ? polled.result?.request : null;
-}
-
-const verdict = pending ? review(pending) : { ok: false, reason: "Nothing is waiting." };
-if (!verdict.ok) {
-  reason.textContent = verdict.reason;
+if (!pending && stored.staged) {
+  row("From /dexlive", stored.staged.side || "");
+  row("Size", stored.staged.size || "");
+  row("Price", stored.staged.price || "");
+  row("Coin", stored.staged.coin || "");
+  reason.textContent = "The test page sent this offer. Chain signing is the next step.";
 } else {
+  if (!pending) {
+    const polled = await chrome.runtime.sendMessage({ op: "poll" });
+    pending = polled.ok ? polled.result?.request : null;
+  }
+  const verdict = pending ? review(pending) : { ok: false, reason: "Nothing is waiting." };
+  if (!verdict.ok) {
+    reason.textContent = verdict.reason;
+  } else {
   row("Coin", pending.coin);
   row("Step", pending.purpose);
   row("Amount", pending.amount);
@@ -30,6 +36,7 @@ if (!verdict.ok) {
   row("Lock time", String(pending.locktime));
   if (pending.purpose === "claim") row("Their lock", pending.counterparty_lock.txid);
   yes.disabled = false;
+  }
 }
 
 yes.addEventListener("click", async () => {

@@ -3,14 +3,16 @@
   "nostr_relays": [],
   "coins": {
     "xbt": {
-      "backend": "local",
-      "rpc_url": "http://127.0.0.1:9332",
-      "rpc_user": "",
+      "backend": "rpc",
+      "rpc_url": "http://192.168.0.143:8332",
+      "rpc_user": "datum",
       "rpc_password": ""
     },
     "btc": {
-      "backend": "public",
-      "electrum": ["electrum.blockstream.info:50002"]
+      "backend": "rpc",
+      "rpc_url": "http://127.0.0.1:8432",
+      "rpc_user": "",
+      "rpc_password": ""
     }
   }
 }

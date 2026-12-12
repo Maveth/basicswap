@@ -55,34 +55,44 @@ def _listen(value):
     return host, port
 
 
+def _electrum_server(ticker, entry):
+    if not isinstance(entry, str):
+        raise LightConfigError(f"{ticker} electrum entry must be a string")
+    use_ssl = True
+    text = entry
+    if text.startswith("tcp://"):
+        use_ssl = False
+        text = text[len("tcp://") :]
+    elif text.startswith("ssl://"):
+        text = text[len("ssl://") :]
+    if not _HOSTPORT.fullmatch(text):
+        raise LightConfigError(f"{ticker} electrum entry must be host:port or tcp:// or ssl://")
+    host, port_s = text.rsplit(":", 1)
+    port = int(port_s)
+    if not 1 <= port <= 65535:
+        raise LightConfigError(f"{ticker} electrum port is out of range")
+    return {"host": host, "port": port, "ssl": use_ssl}
+
+
 def _coin(ticker, raw):
     if not isinstance(raw, dict):
         raise LightConfigError(f"{ticker} must be an object")
     backend = raw.get("backend")
-    if backend == "local":
+    if backend in ("local", "rpc"):
         url = raw.get("rpc_url")
         if not isinstance(url, str) or not url.startswith(("http://", "https://")):
-            raise LightConfigError(f"{ticker} local backend needs an http rpc_url")
+            raise LightConfigError(f"{ticker} rpc backend needs an http rpc_url")
         user = raw.get("rpc_user", "")
         password = raw.get("rpc_password", "")
         if not isinstance(user, str) or not isinstance(password, str):
             raise LightConfigError(f"{ticker} rpc_user and rpc_password must be strings")
-        return {"backend": "local", "rpc_url": url, "rpc_user": user, "rpc_password": password}
-    if backend == "public":
+        return {"backend": "rpc", "rpc_url": url, "rpc_user": user, "rpc_password": password}
+    if backend in ("public", "electrum"):
         servers = raw.get("electrum")
         if not isinstance(servers, list) or not servers:
-            raise LightConfigError(f"{ticker} public backend needs electrum servers")
-        cleaned = []
-        for server in servers:
-            if not isinstance(server, str) or not _HOSTPORT.fullmatch(server):
-                raise LightConfigError(f"{ticker} electrum entry must be host:port")
-            host, port_s = server.rsplit(":", 1)
-            port = int(port_s)
-            if not 1 <= port <= 65535:
-                raise LightConfigError(f"{ticker} electrum port is out of range")
-            cleaned.append((host, port))
-        return {"backend": "public", "electrum": cleaned}
-    raise LightConfigError(f"{ticker} backend must be local or public")
+            raise LightConfigError(f"{ticker} electrum backend needs servers")
+        return {"backend": "electrum", "electrum": [_electrum_server(ticker, item) for item in servers]}
+    raise LightConfigError(f"{ticker} backend must be rpc or electrum")
 
 
 def load_config(data):

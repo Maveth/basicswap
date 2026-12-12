@@ -16,15 +16,20 @@ python -m basicswap.light doc/light-relay.example.json
 The process prints a pairing code once. It listens on `127.0.0.1:12720`
 unless `listen` says otherwise.
 
-Each coin is `local` or `public`:
+The chain backends are this file. Visitors do not choose them. Each coin
+is `rpc` or `electrum`.
 
-- `local` calls `getrawtransaction` on that coin's own node. Point XBT at
-  an XBT node. The RPC user and password are node login, not a wallet seed.
-- `public` asks the Electrum servers in order. A public Bitcoin Electrum
-  server cannot see an XBT transaction.
+- `rpc` calls `getrawtransaction` on that coin's node. The user and password
+  are the node's login. On the old NAS, XBT RPC is `192.168.0.143:8332`.
+  BTC RPC is `127.0.0.1:8432` on that same machine, so a relay running
+  somewhere else cannot reach the BTC port until it is bound on the LAN.
+- `electrum` takes `ssl://host:port` or `tcp://host:port`. A bare
+  `host:port` uses TLS. Public servers and a private Electrum on the LAN
+  are the same call. The relay tries them in order.
 
-`nostr_relays` is where an already-signed kind `4859` event tagged `bsx`
-is forwarded. The relay cannot create that signature.
+An empty `nostr_relays` list uses the same five relays the BasicSwap node
+uses. Startup connects to one before it serves. The relay publishes an
+already-signed kind `4859` event tagged `bsx`. It does not run a relay.
 
 A config that names a wallet, seed, or AMM is refused at startup.
 

@@ -8,6 +8,7 @@ import argparse
 import sys
 
 from .config import LightConfigError, load_config_file
+from .nostr_link import DEFAULT_RELAYS, forward_event, probe
 from .server import LightState, serve
 
 
@@ -20,7 +21,22 @@ def main(argv=None):
     except (OSError, LightConfigError, ValueError) as exc:
         print(f"light relay: {exc}", file=sys.stderr)
         return 2
-    state = LightState(config)
+    if not config["nostr_relays"]:
+        config["nostr_relays"] = list(DEFAULT_RELAYS)
+    state = LightState(config, sender=forward_event)
+    reached = False
+    for url in config["nostr_relays"]:
+        try:
+            probe(url)
+        except Exception as exc:
+            print(f"bsx relay {url} did not answer: {exc}", file=sys.stderr)
+            continue
+        print(f"bsx relay {url} connected")
+        reached = True
+        break
+    if not reached:
+        print("light relay: no BSX relay answered", file=sys.stderr)
+        return 2
     httpd = serve(state)
     host, port = httpd.server_address[:2]
     print(f"light relay on {host}:{port}  wallets=off  amm=off")

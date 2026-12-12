@@ -61,8 +61,25 @@ class ConfigTests(unittest.TestCase):
                 },
             }
         )
-        self.assertEqual(cfg["coins"]["xbt"]["backend"], "local")
-        self.assertEqual(cfg["coins"]["btc"]["electrum"], [("electrum.example", 50002)])
+        self.assertEqual(cfg["coins"]["xbt"]["backend"], "rpc")
+        self.assertEqual(cfg["coins"]["btc"]["backend"], "electrum")
+        self.assertTrue(cfg["coins"]["btc"]["electrum"][0]["ssl"])
+
+    def test_private_electrum_is_plaintext(self):
+        cfg = load_config(
+            {
+                "coins": {
+                    "xbt": {
+                        "backend": "electrum",
+                        "electrum": ["tcp://192.168.0.143:50001", "ssl://electrum.lazarus-xbt.xyz:50002"],
+                    }
+                }
+            }
+        )
+        servers = cfg["coins"]["xbt"]["electrum"]
+        self.assertFalse(servers[0]["ssl"])
+        self.assertEqual(servers[0]["port"], 50001)
+        self.assertTrue(servers[1]["ssl"])
 
     def test_wallet_and_amm_are_refused(self):
         for name in ("wallet", "amm", "seed"):
@@ -144,7 +161,7 @@ class ServerTests(unittest.TestCase):
             info = json.loads(res.read())
         self.assertFalse(info["wallets"])
         self.assertFalse(info["amm"])
-        self.assertEqual(info["coins"], {"xbt": "local"})
+        self.assertEqual(info["coins"], {"xbt": "rpc"})
 
     def test_pair_ask_and_approve(self):
         client = Channel()

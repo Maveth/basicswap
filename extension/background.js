@@ -194,6 +194,12 @@ export async function decide(approved) {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.op === "stage" && message.offer) {
+    chrome.storage.session.set({ staged: message.offer });
+    chrome.action.setBadgeText({ text: "1" });
+    sendResponse({ ok: true });
+    return;
+  }
   const run = message.op === "pair" ? pairRelay : message.op === "poll" ? poll : message.op === "decide" ? () => decide(message.approved) : null;
   if (!run) return;
   run().then((result) => sendResponse({ ok: true, result })).catch((err) => sendResponse({ ok: false, error: String(err) }));

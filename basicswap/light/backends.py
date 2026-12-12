@@ -42,23 +42,38 @@ def _rpc(url, user, password, method, params, timeout, opener=None):
     return payload.get("result")
 
 
-def _electrum(host, port, method, params, timeout):
+def _read_line(sock):
+    data = b""
+    while b"\n" not in data:
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+        if len(data) > 2_000_000:
+            raise BackendError("electrum reply is too large")
+    return data
+
+
+def _electrum(host, port, method, params, timeout, use_ssl=True):
     req = json.dumps({"id": 1, "method": method, "params": params}) + "\n"
-    ctx = ssl.create_default_context()
     try:
-        with socket.create_connection((host, port), timeout=timeout) as raw:
-            with ctx.wrap_socket(raw, server_hostname=host) as sock:
-                sock.sendall(req.encode("utf-8"))
-                data = b""
-                while b"\n" not in data:
-                    chunk = sock.recv(4096)
-                    if not chunk:
-                        break
-                    data += chunk
-                    if len(data) > 2_000_000:
-                        raise BackendError("electrum reply is too large")
+        raw = socket.create_connection((host, port), timeout=timeout)
     except OSError as exc:
         raise BackendError(f"{host}:{port} did not answer: {exc}") from exc
+    try:
+        if use_ssl:
+            ctx = ssl.create_default_context()
+            sock = ctx.wrap_socket(raw, server_hostname=host)
+        else:
+            sock = raw
+        try:
+            sock.sendall(req.encode("utf-8"))
+            data = _read_line(sock)
+        finally:
+            if sock is not raw:
+                sock.close()
+    finally:
+        raw.close()
     if not data:
         raise BackendError(f"{host}:{port} closed without a reply")
     try:
@@ -83,8 +98,15 @@ def _as_tx(result):
     return {"hex": raw, "confirmations": confirmations}
 
 
+def electrum_command(server, method, params, timeout=20):
+    """One Electrum JSON-RPC call. `ssl` false is a private plaintext server."""
+    return _electrum(
+        server["host"], server["port"], method, params, timeout, use_ssl=server["ssl"]
+    )
+
+
 def lookup_tx(coin, txid, timeout=20, opener=None):
-    if coin["backend"] == "local":
+    if coin["backend"] == "rpc":
         result = _rpc(
             coin["rpc_url"],
             coin["rpc_user"],
@@ -96,9 +118,16 @@ def lookup_tx(coin, txid, timeout=20, opener=None):
         )
         return _as_tx(result)
     last = None
-    for host, port in coin["electrum"]:
+    for server in coin["electrum"]:
         try:
-            result = _electrum(host, port, "blockchain.transaction.get", [txid, True], timeout)
+            result = _electrum(
+                server["host"],
+                server["port"],
+                "blockchain.transaction.get",
+                [txid, True],
+                timeout,
+                use_ssl=server["ssl"],
+            )
             return _as_tx(result)
         except BackendError as exc:
             last = exc
