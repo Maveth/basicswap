@@ -1,0 +1,112 @@
+# -*- coding: utf-8 -*-
+
+# Copyright (c) 2026 The Basicswap developers
+# Distributed under the MIT software license, see the accompanying
+# file LICENSE or http://www.opensource.org/licenses/mit-license.php.
+
+import json
+import re
+
+# Names that would make this process a wallet or a market maker.
+_REFUSED = {
+    "amm",
+    "mnemonic",
+    "private_key",
+    "recovery_phrase",
+    "seed",
+    "wallet",
+    "wallets",
+    "wif",
+    "xprv",
+}
+_TICKER = re.compile(r"^[a-z][a-z0-9]{1,11}$")
+_HOSTPORT = re.compile(r"^[A-Za-z0-9.-]+:\d{1,5}$")
+
+
+class LightConfigError(ValueError):
+    pass
+
+
+def _refuse_secret_names(obj, path):
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if str(key).lower() in _REFUSED:
+                raise LightConfigError(
+                    f"{path}{key} is refused: the light relay holds no keys and runs no AMM"
+                )
+            _refuse_secret_names(value, f"{path}{key}.")
+    elif isinstance(obj, list):
+        for i, value in enumerate(obj):
+            _refuse_secret_names(value, f"{path}[{i}].")
+
+
+def _listen(value):
+    if not isinstance(value, str) or value.count(":") != 1:
+        raise LightConfigError("listen must be host:port")
+    host, port_s = value.rsplit(":", 1)
+    if not host:
+        raise LightConfigError("listen is missing a host")
+    try:
+        port = int(port_s)
+    except ValueError as exc:
+        raise LightConfigError("listen port is not a number") from exc
+    if not 1 <= port <= 65535:
+        raise LightConfigError("listen port is out of range")
+    return host, port
+
+
+def _coin(ticker, raw):
+    if not isinstance(raw, dict):
+        raise LightConfigError(f"{ticker} must be an object")
+    backend = raw.get("backend")
+    if backend == "local":
+        url = raw.get("rpc_url")
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            raise LightConfigError(f"{ticker} local backend needs an http rpc_url")
+        user = raw.get("rpc_user", "")
+        password = raw.get("rpc_password", "")
+        if not isinstance(user, str) or not isinstance(password, str):
+            raise LightConfigError(f"{ticker} rpc_user and rpc_password must be strings")
+        return {"backend": "local", "rpc_url": url, "rpc_user": user, "rpc_password": password}
+    if backend == "public":
+        servers = raw.get("electrum")
+        if not isinstance(servers, list) or not servers:
+            raise LightConfigError(f"{ticker} public backend needs electrum servers")
+        cleaned = []
+        for server in servers:
+            if not isinstance(server, str) or not _HOSTPORT.fullmatch(server):
+                raise LightConfigError(f"{ticker} electrum entry must be host:port")
+            host, port_s = server.rsplit(":", 1)
+            port = int(port_s)
+            if not 1 <= port <= 65535:
+                raise LightConfigError(f"{ticker} electrum port is out of range")
+            cleaned.append((host, port))
+        return {"backend": "public", "electrum": cleaned}
+    raise LightConfigError(f"{ticker} backend must be local or public")
+
+
+def load_config(data):
+    """Return a plain dict. `data` is the parsed JSON object."""
+    if not isinstance(data, dict):
+        raise LightConfigError("config must be a JSON object")
+    _refuse_secret_names(data, "")
+    host, port = _listen(data.get("listen", "127.0.0.1:12720"))
+    relays = data.get("nostr_relays", [])
+    if not isinstance(relays, list) or not all(
+        isinstance(url, str) and url.startswith("wss://") for url in relays
+    ):
+        raise LightConfigError("nostr_relays must be a list of wss:// urls")
+    coins_raw = data.get("coins")
+    if not isinstance(coins_raw, dict) or not coins_raw:
+        raise LightConfigError("coins must name at least one coin")
+    coins = {}
+    for ticker, raw in coins_raw.items():
+        if not isinstance(ticker, str) or not _TICKER.fullmatch(ticker):
+            raise LightConfigError(f"bad coin name {ticker!r}")
+        coins[ticker] = _coin(ticker, raw)
+    return {"listen": (host, port), "nostr_relays": list(relays), "coins": coins}
+
+
+def load_config_file(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        return load_config(json.load(fh))

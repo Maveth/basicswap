@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Approve</title>
+<style>
+  body { font: 14px/1.4 sans-serif; width: 22rem; margin: 0; padding: .8rem; color: #1a1611; }
+  dl { display: grid; grid-template-columns: 6rem 1fr; gap: .25rem .5rem; }
+  dt { color: #5c5346; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  button { margin: .8rem .4rem 0 0; padding: .4rem .8rem; }
+  .bad { color: #8a2a1a; }
+</style>
+<h1>Approve this step</h1>
+<p id="reason" class="bad"></p>
+<dl id="fields"></dl>
+<button id="yes" type="button" disabled>Approve</button>
+<button id="no" type="button">Refuse</button>
+<script type="module" src="approve.js"></script>

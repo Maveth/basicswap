@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "BasicSwap signer",
+  "version": "0.1.0",
+  "description": "Holds swap keys and approves signatures. The light relay has the connections and no wallet.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "BasicSwap signer",
+    "default_popup": "approve.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}

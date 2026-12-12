@@ -1,0 +1,16 @@
+{
+  "listen": "127.0.0.1:12720",
+  "nostr_relays": [],
+  "coins": {
+    "xbt": {
+      "backend": "local",
+      "rpc_url": "http://127.0.0.1:9332",
+      "rpc_user": "",
+      "rpc_password": ""
+    },
+    "btc": {
+      "backend": "public",
+      "electrum": ["electrum.blockstream.info:50002"]
+    }
+  }
+}

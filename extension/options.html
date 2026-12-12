@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BasicSwap signer</title>
+<style>
+  body { font: 15px/1.4 sans-serif; max-width: 36rem; margin: 2rem auto; color: #1a1611; }
+  label { display: block; margin: 1rem 0 .3rem; }
+  input { width: 100%; padding: .4rem; }
+  button { margin-top: 1rem; padding: .5rem 1rem; }
+  p { min-height: 1.4em; }
+</style>
+<h1>BasicSwap signer</h1>
+<p>The relay holds the connections. This extension holds the keys and shows each approval.</p>
+<form id="pair">
+  <label>Relay URL <input name="relay" required placeholder="http://127.0.0.1:12720"></label>
+  <label>Pairing code <input name="code" required autocomplete="off"></label>
+  <button type="submit">Pair</button>
+</form>
+<p id="out"></p>
+<script type="module" src="options.js"></script>
