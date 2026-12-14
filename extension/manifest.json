@@ -1,28 +1,37 @@
 {
   "manifest_version": 3,
   "name": "BasicSwap signer",
-  "version": "0.1.0",
+  "version": "0.5.46",
   "description": "Holds swap keys and approves signatures. The light relay has the connections and no wallet.",
   "permissions": ["storage"],
-  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "http://192.168.0.143/*",
+    "http://192.168.1.195/*",
+    "https://*.maveth.ca/*"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
   "content_scripts": [
     {
-      "matches": [
-        "http://192.168.1.195:8088/dexlive",
-        "http://127.0.0.1:8088/dexlive",
-        "http://localhost:8088/dexlive",
-        "https://riptide.maveth.ca/dexlive"
-      ],
+      "matches": ["<all_urls>"],
       "js": ["dexlive-bridge.js"],
       "run_at": "document_start"
     }
   ],
+  "icons": {
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "action": {
     "default_title": "BasicSwap signer",
+    "default_icon": {
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
     "default_popup": "approve.html"
   },
   "options_ui": {

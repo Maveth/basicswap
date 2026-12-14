@@ -1,19 +1,219 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>BasicSwap signer</title>
+<title>Signer</title>
 <style>
-  body { font: 15px/1.4 sans-serif; max-width: 36rem; margin: 2rem auto; color: #1a1611; }
-  label { display: block; margin: 1rem 0 .3rem; }
-  input { width: 100%; padding: .4rem; }
-  button { margin-top: 1rem; padding: .5rem 1rem; }
-  p { min-height: 1.4em; }
+  :root {
+    --bg: #0b1220;
+    --panel: #121a2b;
+    --border: #243049;
+    --text: #e8eefc;
+    --muted: #8b9bb8;
+    --accent: #3dd6c6;
+    --accent2: #6ea8ff;
+    --warn: #f0b429;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font: 15px/1.45 system-ui, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 420px at 8% -10%, #1a2744 0%, transparent 55%),
+      var(--bg);
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .85rem 1.25rem;
+    background: rgba(11, 18, 32, .9);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+  }
+  .tools { display: flex; gap: .45rem; align-items: center; }
+  .brand { display: flex; align-items: center; gap: .6rem; font-weight: 650; letter-spacing: .04em; }
+  .brand img { width: 28px; height: 28px; border-radius: 7px; }
+  .site {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    border-radius: 999px;
+    padding: .35rem .75rem;
+    cursor: pointer;
+  }
+  .site em { color: var(--accent); font-style: normal; }
+  .site.ended em { color: var(--warn); }
+  main { padding: 1.25rem; max-width: 920px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .75rem; }
+  .card {
+    text-align: left;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1rem 1.05rem;
+    cursor: pointer;
+  }
+  .card.open { border-color: var(--accent); }
+  .card.dim { opacity: .45; }
+  .steps { list-style: none; margin: .4rem 0; padding: 0; }
+  .steps li { padding: .15rem 0 .15rem .8rem; border-left: 2px solid var(--line); color: var(--muted); }
+  .steps li.done { border-color: var(--accent); color: var(--text); }
+  .steps li.current { color: var(--warn); }
+  .opts { display: flex; align-items: center; min-height: 2.5rem; padding: 0 .15rem; margin-bottom: .45rem; }
+  .opts label { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin: 0; padding: .35rem .75rem; cursor: pointer; color: var(--text); }
+  .opts label + label { border-left: 1px solid var(--border); }
+  .six { display: grid; gap: .4rem; }
+  .coinrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+  .coin { display: flex; align-items: center; justify-content: space-between; gap: .4rem; min-height: 2.35rem; padding: .3rem .7rem; text-align: left; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font: inherit; }
+  .coin b { font-weight: 650; letter-spacing: .03em; }
+  .coin em { font-style: normal; font-variant-numeric: tabular-nums; }
+  .coin.open { border-color: var(--accent); }
+  .coin.later, .coin.quiet { color: var(--muted); }
+  .coin.quiet em { color: var(--muted); }
+  .detail { margin-top: .4rem; padding: .35rem .7rem .55rem; }
+  .stat, .tx { display: flex; justify-content: space-between; gap: .8rem; padding: .22rem 0; border-top: 1px solid rgba(36, 48, 73, .85); font-variant-numeric: tabular-nums; }
+  .stat span, .tx span { color: var(--muted); }
+  .acts { display: flex; gap: .35rem; padding-top: .4rem; flex-wrap: wrap; }
+  .act.on { color: var(--text); border-color: var(--accent); }
+  .tool { padding-top: .45rem; }
+  .addr { word-break: break-all; }
+  .trades { margin-top: .7rem; }
+  .trades-head {
+    display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+    min-height: 2.5rem; padding: .35rem .7rem;
+    background: #18243a; color: #e8eefc; border: 1px solid #6ea8ff; border-radius: 10px;
+  }
+  .trades-title { background: transparent; border: 0; color: #e8eefc; font: inherit; font-weight: 650; cursor: pointer; padding: 0; }
+  .pills { display: flex; gap: .28rem; }
+  .pill {
+    min-width: 1.55rem; height: 1.3rem; padding: 0 .38rem; border: 0; border-radius: 999px;
+    font: inherit; font-size: .75rem; font-weight: 750; cursor: pointer;
+  }
+  .pill.active { background: #f0b429; color: #1a1404; }
+  .pill.ok { background: #3ddc84; color: #04210f; }
+  .pill.bad { background: #ff5d5d; color: #2a0707; }
+  .pill.all { background: #f4f7ff; color: #12141c; }
+  .pill.on { box-shadow: 0 0 0 2px #e8eefc; }
+  .trade {
+    width: 100%; display: block; padding: .45rem .75rem; margin-top: .35rem;
+    background: #18243a; color: #e8eefc; border: 1px solid #3d5278; border-radius: 10px;
+  }
+  .connect-wrap { position: relative; }
+  .connect-switch { display: inline-flex; align-items: center; gap: .4rem; color: var(--text); font-size: .85rem; margin: 0; }
+  .pairpop {
+    position: absolute;
+    top: calc(100% + .45rem);
+    right: 0;
+    z-index: 30;
+    width: 280px;
+    padding: .7rem;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, .45);
+  }
+  .pairpop[hidden] { display: none; }
+  .pairpop label { margin: 0 0 .25rem; }
+  .pairpop p { margin: .45rem 0 0; }
+  .trade .line, button.line { width: 100%; display: flex; justify-content: space-between; gap: .8rem; background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; text-align: left; }
+  .tag.progress { color: var(--warn); }
+  .tag.ok { color: #8ee0b0; }
+  .tag.bad { color: #ff8d8d; }
+  .step { display: flex; align-items: center; justify-content: flex-start; gap: .45rem; padding: .18rem 0; color: var(--muted); }
+  .step.done { color: var(--text); }
+  .step.now { color: var(--warn); }
+  .box { width: .85rem; height: .85rem; border: 1px solid var(--muted); border-radius: 3px; flex: none; display: inline-grid; place-items: center; }
+  .step.done .box { background: var(--accent); border-color: var(--accent); }
+  .step.done .box::after { content: ""; width: .28rem; height: .14rem; border-left: 2px solid #04221f; border-bottom: 2px solid #04221f; transform: rotate(-45deg) translateY(-1px); }
+  .step.now .box { border-color: var(--warn); }
+  @media (max-width: 640px) {
+    .opts { flex-direction: column; align-items: stretch; }
+    .opts label + label { border-left: 0; border-top: 1px solid var(--border); }
+  }
+  .recover { word-break: break-all; font-size: .78rem; }
+  .card .name { font-size: 1.02rem; display: flex; align-items: center; gap: .4rem; }
+  .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.on { background: #3ddc84; box-shadow: 0 0 8px #3ddc84; }
+  .dot.off { background: #ff6b6b; }
+  #trades { margin-bottom: .9rem; }
+  .card .mode { color: var(--muted); font-size: .82rem; margin-top: .15rem; }
+  .card .bal { margin-top: .8rem; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+  .card .unit { color: var(--muted); font-size: .85rem; margin-left: .25rem; }
+  .panel {
+    margin-top: .75rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 1rem 1.1rem;
+  }
+  h2 { margin: 0 0 .15rem; font-size: 1.15rem; }
+  h2.finished { margin-top: 1.1rem; }
+  h3 { margin: 1rem 0 .35rem; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .muted { color: var(--muted); }
+  code { word-break: break-all; color: var(--accent2); }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; }
+  button.act, .gear {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: .4rem .7rem;
+    cursor: pointer;
+  }
+  button.act.primary { background: var(--accent); color: #04221f; border-color: transparent; font-weight: 650; }
+  .gear { margin-left: auto; }
+  label { display: block; margin: .65rem 0 .2rem; color: var(--muted); font-size: .85rem; }
+  input, select {
+    width: 100%;
+    padding: .45rem .55rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #0d1524;
+    color: var(--text);
+  }
+  .hide { display: none; }
+  #updateNote { margin: 0 0 .9rem; padding: .7rem .8rem; border: 1px solid var(--warn); border-radius: 10px; }
+  #updateNote button { margin-top: .45rem; }
+  .headrow { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .switch { display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .82rem; }
+  .switch button {
+    width: 2.4rem; height: 1.35rem; padding: 0; border: 0; border-radius: 999px;
+    background: #2a354c; position: relative; cursor: pointer;
+  }
+  .switch button[aria-checked="true"] { background: var(--accent); }
+  .switch button i {
+    position: absolute; top: .15rem; left: .15rem; width: 1.05rem; height: 1.05rem;
+    border-radius: 50%; background: white; display: block; transition: left .15s;
+  }
+  .switch button[aria-checked="true"] i { left: 1.15rem; }
+  button.switch { width: 2.15rem; height: 1.2rem; padding: 0; border: 0; border-radius: 999px; background: #2a354c; position: relative; cursor: pointer; flex: none; }
+  button.switch[aria-checked="true"] { background: var(--accent); }
+  button.switch i { position: absolute; top: .14rem; left: .14rem; width: .92rem; height: .92rem; border-radius: 50%; background: white; display: block; }
+  button.switch[aria-checked="true"] i { left: 1.08rem; }
 </style>
-<h1>BasicSwap signer</h1>
-<p>The relay holds the connections. This extension holds the keys and shows each approval.</p>
-<form id="pair">
-  <label>Relay URL <input name="relay" required placeholder="http://127.0.0.1:12720"></label>
-  <label>Pairing code <input name="code" required autocomplete="off"></label>
-  <button type="submit">Pair</button>
-</form>
-<p id="out"></p>
+<header>
+  <div class="brand"><img src="icons/icon48.png" alt="" /> <span id="brand">RIPTIDE</span></div>
+  <div class="tools">
+    <button type="button" class="site" id="backupBtn">Download wallets</button>
+    <button type="button" class="site" id="lockBtn">Lock</button>
+    <input id="loadFile" type="file" accept="application/json,.json" hidden>
+    <div class="connect-wrap">
+      <label class="connect-switch">Connect
+        <button type="button" class="switch" id="siteBtn" role="switch" aria-checked="false"><i></i></button>
+      </label>
+      <div id="pairBar" class="pairpop" hidden></div>
+    </div>
+  </div>
+</header>
+<main>
+  <p id="updateNote" class="muted" hidden></p>
+  <div id="shell"></div>
+</main>
 <script type="module" src="options.js"></script>

@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PrivateKey,
     X25519PublicKey,
 )
+from cryptography.hazmat.primitives.serialization import NoEncryption
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
@@ -36,13 +37,37 @@ def canonical(obj) -> bytes:
 
 class Channel:
     def __init__(self):
-        self._private = X25519PrivateKey.generate()
-        self.public = self._private.public_key().public_bytes(
+        self._install(X25519PrivateKey.generate())
+
+    @classmethod
+    def from_private(cls, raw: bytes):
+        """Rebuild the server side of a channel. The extension keeps its own key."""
+        if not isinstance(raw, (bytes, bytearray)) or len(raw) != 32:
+            raise ValueError("channel key must be 32 bytes")
+        channel = cls.__new__(cls)
+        channel._install(X25519PrivateKey.from_private_bytes(bytes(raw)))
+        return channel
+
+    def _install(self, private):
+        self._private = private
+        self.public = private.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw
         )
         self._peer = None
         self._key = None
         self.approval_key = None
+        self.approval_public = None
+
+    def private_bytes(self) -> bytes:
+        return self._private.private_bytes(
+            serialization.Encoding.Raw,
+            serialization.PrivateFormat.Raw,
+            NoEncryption(),
+        )
+
+    @property
+    def peer_public(self):
+        return self._peer
 
     def pair(self, peer_public: bytes, approval_public: bytes):
         if len(peer_public) != 32 or len(approval_public) != 32:
@@ -53,6 +78,7 @@ class Channel:
             algorithm=hashes.SHA256(), length=32, salt=_SALT, info=_INFO
         ).derive(shared)
         self._peer = peer_public
+        self.approval_public = approval_public
         self.approval_key = Ed25519PublicKey.from_public_bytes(approval_public)
 
     @property

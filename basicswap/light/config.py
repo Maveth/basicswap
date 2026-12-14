@@ -87,12 +87,20 @@ def _coin(ticker, raw):
         if not isinstance(user, str) or not isinstance(password, str):
             raise LightConfigError(f"{ticker} rpc_user and rpc_password must be strings")
         return {"backend": "rpc", "rpc_url": url, "rpc_user": user, "rpc_password": password}
+    if backend == "evm":
+        urls = raw.get("rpc")
+        if not isinstance(urls, list) or not urls or not all(isinstance(url, str) and url.startswith("https://") for url in urls):
+            raise LightConfigError(f"{ticker} evm backend needs https rpc urls")
+        wei = raw.get("wei_per_unit", 10**10)
+        if not isinstance(wei, int) or wei <= 0:
+            raise LightConfigError(f"{ticker} wei_per_unit must be a positive integer")
+        return {"backend": "evm", "rpc": list(urls), "wei_per_unit": wei}
     if backend in ("public", "electrum"):
         servers = raw.get("electrum")
         if not isinstance(servers, list) or not servers:
             raise LightConfigError(f"{ticker} electrum backend needs servers")
         return {"backend": "electrum", "electrum": [_electrum_server(ticker, item) for item in servers]}
-    raise LightConfigError(f"{ticker} backend must be rpc or electrum")
+    raise LightConfigError(f"{ticker} backend must be rpc, electrum, or evm")
 
 
 def load_config(data):
@@ -114,7 +122,35 @@ def load_config(data):
         if not isinstance(ticker, str) or not _TICKER.fullmatch(ticker):
             raise LightConfigError(f"bad coin name {ticker!r}")
         coins[ticker] = _coin(ticker, raw)
-    return {"listen": (host, port), "nostr_relays": list(relays), "coins": coins}
+    send = data.get("send", False)
+    if not isinstance(send, bool):
+        raise LightConfigError("send must be true or false")
+    return {
+        "listen": (host, port),
+        "nostr_relays": list(relays),
+        "coins": coins,
+        "send": send,
+        "pairs": _pairs(data.get("pairs"), coins),
+    }
+
+
+def _pairs(raw, coins):
+    """None means this server has not named its trade pairs."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise LightConfigError("pairs must be a list")
+    out = []
+    for item in raw:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise LightConfigError("a pair is two coin names")
+        left, right = str(item[0]).lower(), str(item[1]).lower()
+        if left == right or not _TICKER.fullmatch(left) or not _TICKER.fullmatch(right):
+            raise LightConfigError("bad pair")
+        if left not in coins or right not in coins:
+            raise LightConfigError(f"pair {left}/{right} needs both coins configured")
+        out.append([left, right])
+    return out
 
 
 def load_config_file(path):
