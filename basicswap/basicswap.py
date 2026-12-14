@@ -17009,6 +17009,14 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 elif not enabled and "market_sided_fill_publish_from" in settings_copy:
                     del settings_copy["market_sided_fill_publish_from"]
                     settings_changed = True
+                expand = data.get("report_all_pairs", "market_all_pairs_from" in settings_copy)
+                ensure(type(expand) is bool, "Market scope must be boolean")
+                if enabled and expand and "market_all_pairs_from" not in settings_copy:
+                    settings_copy["market_all_pairs_from"] = self.getTime() + 1
+                    settings_changed = True
+                elif (not enabled or not expand) and "market_all_pairs_from" in settings_copy:
+                    del settings_copy["market_all_pairs_from"]
+                    settings_changed = True
                 # Keep the signing policy at settlement time stable across replays.
                 changes = settings_copy.get("market_per_swap_key_changes", [])
                 was_private = len(changes) % 2 == 1
@@ -17016,6 +17024,8 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                 ensure(type(private) is bool, "Reporting key preference must be boolean")
                 if (enabled and private) != was_private:
                     boundary = self.getTime() + 1
+                    if enabled and private:
+                        settings_copy.setdefault("market_legacy_rotation_from", boundary)
                     if changes and boundary <= changes[-1]:
                         changes = changes[:-1]
                     else:
@@ -17330,6 +17340,7 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
                     data.get("report_individual_fills") is False
                     or data.get("share_xbt_reference") is False
                     or data.get("report_taker_fills") is False
+                    or data.get("report_all_pairs") is False
                 ):
                     for net in self.active_networks:
                         if net["type"] == "nostr":

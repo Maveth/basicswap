@@ -65,6 +65,7 @@ def page_settings(self, url_split, post_string):
                 swap_client.editGeneralSettings(
                     {
                         "report_individual_fills": enabled,
+                        "report_all_pairs": have_data_entry(form_data, "report_all_pairs"),
                         "report_taker_fills": have_data_entry(
                             form_data, "report_taker_fills"
                         ),
@@ -638,6 +639,7 @@ def page_settings(self, url_split, post_string):
         "market_reporting_available": swap_client.chain == "mainnet",
         "report_individual_fills": type(publish_from) is int and publish_from > 0,
         "report_taker_fills": bool(swap_client.settings.get("market_taker_from")),
+        "report_all_pairs": bool(swap_client.settings.get("market_all_pairs_from")),
         "per_swap_reporting_key": bool(
             len(swap_client.settings.get("market_per_swap_key_changes", [])) % 2
         ),

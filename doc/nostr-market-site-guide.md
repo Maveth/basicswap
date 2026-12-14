@@ -20,6 +20,20 @@ Persist history across restarts. On reconnect, overlap the previous seven days t
 
 ## Decode a report
 
+### Other trading pairs
+
+Use the same v3 subscription and proof checks for all new markets. For a pair such as `BTC-XMR`, use `base_units` instead of `xbt_units`. The maker buys or sells the first asset in the pair. A non-XBT report cannot have an XBT reference or an XBT amount match. Keep it out of XBT-only volume and verification statistics.
+
+The first asset in this order becomes the base, regardless of who reports the trade.
+
+`XBT BTC USDC_ARC XMR ETH LTC BCH DCR DOGE DASH FIRO NMC PIVX WOW USDT0_STABLE`
+
+Use BasicSwap units for both sides. XMR has 12 decimals and WOW has 11. The others have 8, including ETH and USDC_ARC. For example, 100000000 BTC units and 130000000000000 XMR units give 130 XMR per BTC. Divide each amount by its own scale before dividing quote by base.
+
+For a current price, use the latest eligible fill in the previous 24 hours. If none qualifies, label an oracle cross-rate and show its timestamp. Divide base USD by quote USD using fresh prices for both assets. Never add an oracle observation to the fill count, volume or candles. If either price is stale, leave the estimate unavailable.
+
+### XBT reports
+
 Example decoded `content` for a v3 fill (illustrative values). The signed envelope carries this object as a JSON **string**.
 
 ```json
@@ -38,7 +52,7 @@ Example decoded `content` for a v3 fill (illustrative values). The signed envelo
 | --- | --- |
 | `settled_at` | Participant's completion time in Unix seconds UTC. Must equal the envelope's `created_at`. The rate may have been agreed earlier. |
 | `fill_id` | 64 lowercase hex characters. Both v3 participants derive the same ID for one fill. |
-| `pair` | `XBT-BTC`, `XBT-USDC_ARC` or `XBT-XMR`. XBT is always the base asset. |
+| `pair` | `XBT-BTC`, `XBT-USDC_ARC`, `XBT-XMR`, `XBT-ETH` or `XBT-LTC`. XBT comes first whenever present. |
 | `xbt_units`, `quote_units` | Positive integers below 2⁶³. Divide XBT, BTC and BasicSwap USDC (Arc) amounts by 10⁸. Divide XMR by 10¹². Use lossless integer parsing and decimal or rational arithmetic. |
 | `maker_side` | `sell` if the maker supplied XBT, `buy` if the maker received it. Older v2 records can omit this field. |
 | `reporter_role` | v3 requires `maker` or `taker`. v2 is maker-only and omits this field. |

@@ -770,7 +770,12 @@
      <input type="checkbox" name="report_individual_fills" value="true" aria-describedby="market-reporting-help"{% if general_settings.report_individual_fills %} checked{% endif %}>
      Publish completed swaps from my offers (maker)
     </label>
-    <p id="market-reporting-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Public Nostr reports include the pair, amounts, maker direction, settlement time and fill ID for XBT/BTC, XBT/USDC (Arc) and XBT/XMR. All four options are enabled on new mainnet installations. Upgrades keep your choices. Turn this off to stop all new reports.</p>
+    <p id="market-reporting-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Public Nostr reports include the pair, both amounts, maker direction, settlement time and fill ID. Turn this off to stop all new reports.</p>
+    <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
+     <input type="checkbox" name="report_all_pairs" value="true" aria-describedby="market-scope-help"{% if general_settings.report_all_pairs %} checked{% endif %}>
+     Include all trading pairs in future reports
+    </label>
+    <p id="market-scope-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">This publishes future swaps even when neither coin is XBT. Leave unchecked to report only XBT/BTC, XBT/USDC (Arc) and XBT/XMR. Transaction references apply only to XBT.</p>
     <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
      <input type="checkbox" name="report_taker_fills" value="true" aria-describedby="market-participant-help"{% if general_settings.report_taker_fills %} checked{% endif %}>
      Also publish swaps from offers I take (taker)
@@ -778,12 +783,12 @@
     <p id="market-participant-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Applies to future swaps on compatible offers while maker reporting is on. If both participants report, the shared fill ID links their reports and the chart counts one trade.</p>
     <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
      <input type="checkbox" name="per_swap_reporting_key" value="true" aria-describedby="market-key-help"{% if general_settings.per_swap_reporting_key %} checked{% endif %}>
-     Use a separate reporting key for each new v3 swap
+     Use a separate Nostr key for each completed swap
     </label>
-    <p id="market-key-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Each compatible swap gets its own public reporting key. Older offers use your usual Nostr key. Amounts, timing and relay connections can still link activity. Charts restricted to your usual key will miss these reports.</p>
+    <p id="market-key-help" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Each new report uses a different key. Retries keep the same key. Older installations keep their original policy for legacy offers until you enable rotation again. Amounts, timing and transaction IDs can still link activity.</p>
     <label class="mt-3 flex items-center gap-3 text-gray-900 dark:text-white">
      <input type="checkbox" name="share_xbt_reference" value="true" aria-describedby="market-reference-warning"{% if general_settings.share_xbt_reference %} checked{% endif %}>
-     Include XBT transaction IDs in future reports
+     Include XBT transaction IDs for amount matching
     </label>
     <p id="market-reference-warning" class="mt-2 text-sm text-gray-700 dark:text-gray-300">Publish the XBT lock transaction, output number and spending transaction so readers can verify the amount. Anyone can trace the linked addresses, even with a separate reporting key. Published copies may remain public.</p>
     <input type="hidden" name="formid" value="{{ form_id }}">

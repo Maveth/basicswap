@@ -1,4 +1,4 @@
-"""Opt-in participant attestations for individual settled mainnet XBT fills."""
+"""Opt-in participant attestations for individual settled mainnet fills."""
 
 import hashlib
 import hmac
@@ -13,7 +13,7 @@ from typing import NamedTuple
 from coincurve.keys import PrivateKey, PublicKeyXOnly
 
 from basicswap.basicswap_util import BidStates, TxTypes
-from basicswap.chainparams import Coins
+from basicswap.chainparams import Coins, chainparams, INTERNAL_WALLET_COINS
 from basicswap.util import TemporaryError
 
 KIND = 30078  # NIP-78 application-specific data
@@ -23,6 +23,14 @@ PARTICIPANT_OFFER_VERSION = 9
 HOUR = 3600
 HISTORY = 7 * 24 * HOUR
 QUOTES = {"BTC": Coins.BTC, "USDC_ARC": Coins.ARC, "XMR": Coins.XMR}
+# Stable base precedence, independent of which participant reports the swap.
+MARKETS = {
+    coin: "XBT" if coin == Coins.BTCB2 else chainparams[coin]["ticker"]
+    for coin in (Coins.BTCB2, Coins.BTC, Coins.ARC, Coins.XMR, Coins.ETH, Coins.LTC,
+                 Coins.BCH, Coins.DCR, Coins.DOGE, Coins.DASH, Coins.FIRO,
+                 Coins.NMC, Coins.PIVX, Coins.WOW, Coins.STABLE)
+    if coin in chainparams and coin not in INTERNAL_WALLET_COINS
+}
 
 
 class Fill(NamedTuple):
@@ -31,30 +39,39 @@ class Fill(NamedTuple):
     base_units: int
     quote_units: int
     maker_side: str | None = None
+    base: str = "XBT"
 
 
 def coordinate(fill_id: str, topic: str = TOPIC) -> str:
     return f"{topic}:mainnet:{fill_id}"
 
 
-def participant_fills(cursor, since, until, after, taker_since):
+def participant_fills(cursor, since, until, after, taker_since, all_since=None):
     """Page by settlement time and bid ID, including ties at a page boundary."""
+    # Only the original three markets ever used maker-only v2 reports.
+    # New markets can always use a shared ID without changing offer protocols.
+    legacy_market = """((o.coin_from=:xbt AND o.coin_to IN (:btc,:arc,:xmr))
+                     OR (o.coin_to=:xbt AND o.coin_from IN (:btc,:arc,:xmr)))"""
+    ids = tuple(map(int, MARKETS))
     rows = cursor.execute(
-        """SELECT b.state_time, b.bid_id, o.coin_from, o.coin_to, o.bid_reversed,
+        f"""SELECT b.state_time, b.bid_id, o.coin_from, o.coin_to, o.bid_reversed,
                   b.amount, b.amount_to, o.protocol_version, o.was_sent, o.offer_id
            FROM bids b JOIN offers o ON o.offer_id=b.offer_id
            WHERE ((o.was_sent=1 AND b.was_received=1 AND COALESCE(b.was_sent,0)=0)
                OR (COALESCE(o.was_sent,0)=0 AND b.was_sent=1 AND COALESCE(b.was_received,0)=0
-                   AND o.protocol_version=:shared AND b.state_time>=:taker_since))
+                   AND (o.protocol_version=:shared OR NOT {legacy_market})
+                   AND b.state_time>=:taker_since))
              AND b.state=:done AND b.state_time>=:since AND b.state_time<:until
              AND (b.state_time,b.bid_id)>(:last_time,:last_bid)
              AND b.amount>0 AND b.amount_to>0
-             AND ((o.coin_from=:xbt AND o.coin_to IN (:btc,:arc,:xmr))
-               OR (o.coin_to=:xbt AND o.coin_from IN (:btc,:arc,:xmr)))
+             AND ({legacy_market}
+               OR (b.state_time>=:all_since AND o.coin_from<>o.coin_to
+                   AND o.coin_from IN {ids} AND o.coin_to IN {ids}))
            ORDER BY b.state_time,b.bid_id LIMIT 8""",
         {
             "shared": PARTICIPANT_OFFER_VERSION,
             "taker_since": taker_since,
+            "all_since": all_since if type(all_since) is int and all_since > 0 else None,
             "done": int(BidStates.SWAP_COMPLETED),
             "since": max(since, after[0]),
             "until": until,
@@ -80,20 +97,23 @@ def participant_fills(cursor, since, until, after, taker_since):
     ) in rows:
         if reverse:
             amount, other = other, amount
-        if source == Coins.BTCB2:
+        base_id = next(coin for coin in MARKETS if coin in (source, dest))
+        if source == base_id:
             quote_id, base, quoted = dest, amount, other
         else:
             quote_id, base, quoted = source, other, amount
         fill = Fill(
             stamp,
-            next(symbol for symbol, coin in QUOTES.items() if coin == quote_id),
+            MARKETS[quote_id],
             base,
             quoted,
-            "sell" if source == Coins.BTCB2 else "buy",
+            "sell" if source == base_id else "buy",
+            MARKETS[base_id],
         )
         role = (
             ("maker" if maker else "taker")
-            if version == PARTICIPANT_OFFER_VERSION
+            if (version == PARTICIPANT_OFFER_VERSION
+                or fill.base != "XBT" or fill.quote not in QUOTES)
             else None
         )
         yield bid_id, fill, role, offer_id
@@ -103,7 +123,9 @@ def make_report(
     key: bytes, bid_id: bytes, fill: Fill, reference=None, *, role=None, offer_id=None
 ) -> dict:
     if fill.maker_side not in ("buy", "sell"):
-        raise ValueError("A maker report requires the XBT side of the offer")
+        raise ValueError("A report requires the maker side of the offer")
+    if reference is not None and fill.base != "XBT":
+        raise ValueError("XBT reference requires an XBT swap")
     topic = PARTICIPANT_TOPIC if role else TOPIC
     if role:
         if role not in ("maker", "taker") or len(bid_id) != 28 or len(offer_id) != 28:
@@ -125,8 +147,8 @@ def make_report(
             {
                 "fill_id": fill_id,
                 "settled_at": fill.settled_at,
-                "pair": "XBT-" + fill.quote,
-                "xbt_units": fill.base_units,
+                "pair": fill.base + "-" + fill.quote,
+                ("xbt_units" if fill.base == "XBT" else "base_units"): fill.base_units,
                 "quote_units": fill.quote_units,
                 "maker_side": fill.maker_side,
                 **({"reporter_role": role} if role else {}),
@@ -180,7 +202,9 @@ def report_scope(event, data):
 def xbt_reference(cursor, bid_id, fill):
     # XMR is always chain B. Arc is always chain A. For BTC the offer
     # direction selects the script chain.
-    chain_a = fill.quote == "XMR" or (fill.quote == "BTC" and fill.maker_side == "sell")
+    chain_a = fill.quote == "XMR" or (
+        fill.quote in ("BTC", "LTC") and fill.maker_side == "sell"
+    )
     lock = TxTypes.XMR_SWAP_A_LOCK if chain_a else TxTypes.XMR_SWAP_B_LOCK
     spend = TxTypes.XMR_SWAP_A_LOCK_SPEND if chain_a else TxTypes.XMR_SWAP_B_LOCK_SPEND
     row = cursor.execute(
@@ -307,15 +331,21 @@ def publish_reports(swap, now):
             now,
             client.market_cursor,
             swap.settings.get("market_taker_from") or None,
+            swap.settings.get("market_all_pairs_from"),
         ):
             reference = None
-            if type(reference_since) is int and 0 < reference_since <= fill.settled_at:
+            if (fill.base == "XBT" and type(reference_since) is int
+                    and 0 < reference_since <= fill.settled_at):
                 reference = xbt_reference(cursor, bid_id, fill)
             key = client.privkey
             changes = swap.settings.get("market_per_swap_key_changes", [])
-            if role and bisect_right(changes, fill.settled_at) % 2:
+            # Keep old v2 replays in their original author namespace.
+            legacy = swap.settings.get("market_legacy_rotation_from")
+            rotate = role or (type(legacy) is int and 0 < legacy <= fill.settled_at)
+            if rotate and bisect_right(changes, fill.settled_at) % 2:
+                domain = b"v3" if role else b"v2"
                 key = hmac.digest(
-                    key, b"basicswap/report-key/v3/mainnet/" + offer_id + bid_id, "sha256"
+                    key, b"basicswap/report-key/" + domain + b"/mainnet/" + offer_id + bid_id, "sha256"
                 )
             report = make_report(
                 key, bid_id, fill, reference, role=role, offer_id=offer_id

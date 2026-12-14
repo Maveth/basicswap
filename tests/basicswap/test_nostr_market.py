@@ -128,6 +128,17 @@ class TestMarketReports(unittest.TestCase):
             self.assertEqual(len(set(authors[1:3] + [self.client.pubkey])), 3)
             for i in (0, 3, 4):
                 self.assertEqual(authors[i], self.client.pubkey)
+            swap.settings["market_legacy_rotation_from"] = HOUR
+            swap.settings["market_xbt_reference_from"] = HOUR
+            ref = {"txid":"11"*32, "vout":0, "spend":"22"*32}
+            with patch.object(market,"xbt_reference",return_value=ref):
+                fresh = publish()
+                self.assertEqual([e["id"] for e in fresh],[e["id"] for e in publish()])
+                self.assertEqual(len({e["pubkey"] for e in fresh[1:4]}),3)
+                self.assertNotEqual(fresh[3]["pubkey"],self.client.pubkey)
+                self.assertNotIn("xbt_reference", json.loads(fresh[0]["content"]))
+                for e in fresh[1:]:
+                    self.assertEqual(json.loads(e["content"])["xbt_reference"],ref)
 
     def test_xbt_reference_uses_correct_chain_and_output(self):
         db = sqlite3.connect(":memory:")
@@ -142,6 +153,9 @@ class TestMarketReports(unittest.TestCase):
         for quote, side, kind in (
             ("BTC", "buy", b),
             ("BTC", "sell", a),
+            ("LTC", "sell", a),
+            ("LTC", "buy", b),
+            ("ETH", "sell", b),
             ("XMR", "buy", a),
             ("USDC_ARC", "sell", b),
         ):
@@ -468,6 +482,42 @@ class TestMarketReports(unittest.TestCase):
                 (b"b", market.Fill(HOUR, "USDC_ARC", 100000000, 12000000000, "buy")),
             ],
         )
+
+    def test_expanded_market_scope(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE offers(offer_id,was_sent,coin_from,coin_to,bid_reversed,protocol_version);
+            CREATE TABLE bids(offer_id,was_received,was_sent,state,state_time,amount,amount_to,bid_id);
+        """)
+        offer, bid = b"o" * 28, b"b" * 28
+        for src, dst, rev in ((Coins.BTC, Coins.XMR, 0), (Coins.XMR, Coins.BTC, 1),
+                              (Coins.ARC, Coins.BTC, 0), (Coins.BTCB2, Coins.LTC, 0),
+                              (Coins.ETH, Coins.BTCB2, 1)):
+            db.execute("DELETE FROM offers")
+            db.execute("DELETE FROM bids")
+            db.execute("INSERT INTO offers VALUES(?,1,?,?,?,8)", (offer, src, dst, rev))
+            db.execute("INSERT INTO bids VALUES(?,1,0,?,?,123,456,?)",
+                       (offer, BidStates.SWAP_COMPLETED, HOUR, bid))
+            args = (db, HOUR, NOW, (0, b""), HOUR)
+            for boundary in (None, 0, True, HOUR+1):
+                self.assertEqual(list(market.participant_fills(*args, boundary)), [])
+            reports = []
+            for maker in (1, 0):
+                db.execute("UPDATE offers SET was_sent=?", (maker,))
+                db.execute("UPDATE bids SET was_received=?,was_sent=?", (maker, 1-maker))
+                [(key, fill, role, oid)] = market.participant_fills(*args, HOUR)
+                self.assertEqual(role, "maker" if maker else "taker")
+                self.assertEqual(fill.base_units, 456 if src == Coins.ARC else 123)
+                self.assertEqual(fill.maker_side, "sell" if src in (Coins.BTC, Coins.BTCB2) else "buy")
+                event = market.make_report(self.client.privkey, key, fill, role=role, offer_id=oid)
+                data = json.loads(event["content"])
+                self.assertEqual("xbt_units" in data, fill.base == "XBT")
+                self.assertEqual("base_units" in data, fill.base != "XBT")
+                self.assertNotIn("xbt_reference", data)
+                reports.append(data["fill_id"])
+            self.assertEqual(reports[0], reports[1])
+            self.assertEqual(list(market.participant_fills(db,HOUR,NOW,(0,b""),None,HOUR)), [])
 
     def test_xmr_amounts_and_maker_side(self):
         db = sqlite3.connect(":memory:")
