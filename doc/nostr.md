@@ -63,7 +63,7 @@ any BasicSwap node — and anyone else who has that key — can read them.
   `auth-required`, `restricted` and `invalid` reasons are not retried
   and stay visible in the relay status.  Other relays are unaffected.
 
-For optional public reports of settled XBT volume, see [Nostr market reports](nostr-market.md).
+For completed swaps across trading pairs, see [reporting settings](nostr-market.md) and the [Nostr chart integration guide](nostr-market-site-guide.md).
 
 ## Enabling
 

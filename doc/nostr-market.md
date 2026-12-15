@@ -14,4 +14,6 @@ Reports contain the pair, maker direction, both amounts, settlement time and fil
 
 The publisher uses the first active Nostr transport and its relays. Self-bids, pending swaps, failures and refunds are excluded. It checks for completions about every five seconds and can catch up on up to seven days after downtime.
 
-For BasicSwap's built-in chart, set `market_authors` to the public keys you want to follow in the Nostr network settings and restart. A list containing a participant's usual key cannot discover their separate per-swap keys. Independent collectors can subscribe by completion topic and verify reports from any key. See the [site integration guide](nostr-market-site-guide.md).
+For BasicSwap's built-in XBT chart, set `market_authors` to the public keys you want to follow in the Nostr network settings and restart. This chart reads XBT/BTC, XBT/USDC (Arc) and XBT/XMR. A list containing a participant's usual key cannot discover their separate per-swap keys.
+
+Independent collectors can subscribe by completion topic and verify reports from any key. The [site integration guide](nostr-market-site-guide.md) lists all 14 markets in the six-asset integration, explains per-pair evidence rules and includes working price calculations for both report formats.
