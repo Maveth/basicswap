@@ -36,6 +36,27 @@ _AEAD_NONCE_LEN = 24
 _AEAD_MAC_LEN = 16
 
 
+def tx_is_confirmed(info) -> bool:
+    """True when an Electrum verbose transaction is in a block.
+
+    A mempool transaction has no block hash and no positive height or
+    confirmation count. A failed lookup is not confirmation.
+    """
+    if not isinstance(info, dict):
+        return False
+
+    def positive(value) -> bool:
+        try:
+            return int(value or 0) > 0
+        except (TypeError, ValueError):
+            return False
+
+    if positive(info.get("confirmations")) or positive(info.get("height")):
+        return True
+    blockhash = info.get("blockhash")
+    return isinstance(blockhash, str) and len(blockhash) == 64
+
+
 class WalletManager:
 
     SUPPORTED_COINS = {Coins.BTC, Coins.LTC, Coins.BTCB2}
