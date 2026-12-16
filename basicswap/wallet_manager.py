@@ -45,16 +45,24 @@ def tx_is_confirmed(info) -> bool:
     if not isinstance(info, dict):
         return False
 
-    def positive(value) -> bool:
-        try:
-            return int(value or 0) > 0
-        except (TypeError, ValueError):
-            return False
+    for key in ("confirmations", "height"):
+        if key in info:
+            value = info[key]
+            if isinstance(value, str) and value.isascii() and value.isdecimal():
+                if value.lstrip("0"):
+                    continue
+            if type(value) is not int or value <= 0:
+                return False
 
-    if positive(info.get("confirmations")) or positive(info.get("height")):
-        return True
-    blockhash = info.get("blockhash")
-    return isinstance(blockhash, str) and len(blockhash) == 64
+    if "blockhash" in info:
+        blockhash = info["blockhash"]
+        return (
+            isinstance(blockhash, str)
+            and len(blockhash) == 64
+            and blockhash != "0" * 64
+            and all(c in "0123456789abcdefABCDEF" for c in blockhash)
+        )
+    return "confirmations" in info or "height" in info
 
 
 class WalletManager:
@@ -88,6 +96,7 @@ class WalletManager:
         self._initialized: set = set()
         self._migration_in_progress: set = set()
         self._balance_sync_lock = threading.Lock()
+        self._pending_tx_cursor: dict[Coins, int] = {}
 
     def getGapLimit(self, coin_type: Coins) -> int:
         return self._gap_limits.get(coin_type, self.GAP_LIMIT)
@@ -1951,21 +1960,42 @@ class WalletManager:
         finally:
             self._swap_client.closeDB(cursor, commit=False)
 
+    def settlePendingTxs(self, coin_type: Coins, backend) -> None:
+        """Check one Electrum batch per background refresh, rotating past misses."""
+        try:
+            cursor = self._swap_client.openDB()
+            try:
+                rows = cursor.execute(
+                    "SELECT record_id, txid FROM wallet_pending_txs "
+                    "WHERE coin_type = ? AND confirmed_at = 0 AND record_id > ? "
+                    "ORDER BY record_id LIMIT 10",
+                    (int(coin_type), self._pending_tx_cursor.get(coin_type, 0)),
+                ).fetchall()
+            finally:
+                self._swap_client.closeDB(cursor, commit=False)
+
+            self._pending_tx_cursor[coin_type] = rows[-1][0] if len(rows) == 10 else 0
+            if not rows:
+                return
+            txids = [row[1] for row in rows]
+            details = backend.getTransactionBatch(txids, fresh=True)
+            for txid in txids:
+                if tx_is_confirmed(details.get(txid)):
+                    self.markTxConfirmed(coin_type, txid)
+        except Exception as e:
+            self._log.debug(f"Pending Electrum transaction check deferred: {e}")
+
     def markTxConfirmed(self, coin_type: Coins, txid: str) -> bool:
         cursor = self._swap_client.openDB()
         try:
-            results = self._swap_client.query(
-                WalletPendingTx,
-                cursor,
-                {"coin_type": int(coin_type), "txid": txid},
+            cursor.execute(
+                "UPDATE wallet_pending_txs SET confirmed_at = ? "
+                "WHERE coin_type = ? AND txid = ? AND confirmed_at = 0",
+                (int(time.time()), int(coin_type), txid),
             )
-            for pending in results:
-                if pending.confirmed_at == 0:
-                    pending.confirmed_at = int(time.time())
-                    self._swap_client.updateDB(pending, cursor)
-                    self._swap_client.commitDB()
-                    return True
-            return False
+            changed = cursor.rowcount
+            self._swap_client.commitDB()
+            return changed == 1
         except Exception as e:
             self._log.debug(f"Failed to mark tx confirmed: {e}")
             self._swap_client.rollbackDB()
@@ -2006,19 +2036,12 @@ class WalletManager:
     def cleanupConfirmedTxs(self, max_age_seconds: int = 86400) -> int:
         cursor = self._swap_client.openDB()
         try:
-            now = int(time.time())
-            cutoff = now - max_age_seconds
-            results = self._swap_client.query(WalletPendingTx, cursor, {})
-            count = 0
-            for pending in results:
-                if pending.confirmed_at > 0 and pending.confirmed_at < cutoff:
-                    cursor.execute(
-                        "DELETE FROM wallet_pending_txs WHERE coin_type = ? AND txid = ?",
-                        (pending.coin_type, pending.txid),
-                    )
-                    count += 1
-            if count > 0:
-                self._swap_client.commitDB()
+            cursor.execute(
+                "DELETE FROM wallet_pending_txs WHERE confirmed_at > 0 AND confirmed_at < ?",
+                (int(time.time()) - max_age_seconds,),
+            )
+            count = cursor.rowcount
+            self._swap_client.commitDB()
             return count
         except Exception as e:
             self._log.debug(f"Failed to cleanup confirmed txs: {e}")

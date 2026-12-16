@@ -197,7 +197,7 @@ from .multibid import (
     plan_batch_decision,
     plan_htlc_batch,
 )
-from .wallet_manager import WalletManager, tx_is_confirmed
+from .wallet_manager import WalletManager
 
 from .explorers import (
     ExplorerInsight,
@@ -3315,38 +3315,6 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
             self.log.debug(traceback.format_exc())
             return {"error": str(e)}
-
-    def _settle_pending_electrum_txs(self) -> None:
-        """Mark Electrum sends confirmed once a block contains them.
-
-        publishTx records the send with confirmed_at 0. Nothing used to call
-        markTxConfirmed, so cleanupConfirmedTxs never deleted the row.
-        """
-        wm = self._wallet_manager
-        if wm is None:
-            return
-        for coin_type, cc in list(self.coin_clients.items()):
-            if cc.get("connection_type") != "electrum":
-                continue
-            pending = wm.getPendingTxs(coin_type)
-            if not pending:
-                continue
-            try:
-                backend = self.ci(coin_type).getBackend()
-            except Exception as exc:
-                self.log.debug(f"Pending tx confirm skipped: {exc}")
-                continue
-            if backend is None or not hasattr(backend, "getTransactionBatch"):
-                continue
-            txids = [row["txid"] for row in pending if row.get("txid")]
-            try:
-                details = backend.getTransactionBatch(txids)
-            except Exception as exc:
-                self.log.debug(f"Pending tx lookup failed: {exc}")
-                continue
-            for txid in txids:
-                if tx_is_confirmed(details.get(txid)):
-                    wm.markTxConfirmed(coin_type, txid)
 
     def _retryPendingSweeps(self) -> None:
         if not self._pending_sweeps:
@@ -16834,7 +16802,6 @@ class BasicSwap(BaseApp, BSXNetwork, Onion, UIApp):
 
                 if self._wallet_manager:
                     try:
-                        self._settle_pending_electrum_txs()
                         self._wallet_manager.cleanupExpiredLocks()
                         self._wallet_manager.cleanupExpiredTxCache()
                         self._wallet_manager.cleanupConfirmedTxs()
